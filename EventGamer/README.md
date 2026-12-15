@@ -23,7 +23,9 @@ Sources and build products also live under the gitignored `.deps/` directory.
 It requires Git, GNU Make, pkg-config, and C/C++ compilers; on Debian install
 these with `sudo apt install build-essential git pkg-config`. No sudo is used
 by the script. Set `JOBS=4` to limit build parallelism. Rerunning the script
-reuses the existing checkout and rebuilds/installs it. Video and physical sound
+reuses the existing checkout and rebuilds/installs it. The script also sets the number
+of simultaneous calls, `max_calls`, which is compiled into PJPROJECT; other PJPROJECT
+builds usually allow only 4 unless `PJSUA_MAX_CALLS` is raised. Video and physical sound
 device support are disabled; audio files can still be played into calls.
 
 CMake automatically prefers this local installation and uses its pkg-config

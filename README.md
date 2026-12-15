@@ -50,6 +50,11 @@ the running game: EventGamer plays the game-over announcement and hangs up. Game
 replies that arrive while no game is running, such as duplicates or the reply to a
 previous player's stop, are ignored.
 
+Up to 20 callers can be connected at once: one player and 19 in the queue. Further
+callers hear a busy signal. The limit is `max_calls` in `build_pjsua2.sh`. If you built
+PJSUA2 before this limit was raised from 4, rerun the script once and then rebuild
+EventGamer; it prints the limit it runs with at startup.
+
 Build and run from the repository root:
 
 ```sh

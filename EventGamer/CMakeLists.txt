@@ -47,8 +47,14 @@ else()
     if(EXISTS "${PJPROJECT_ROOT}/lib/pkgconfig/libpjproject.pc")
         list(PREPEND CMAKE_PREFIX_PATH "${PJPROJECT_ROOT}")
         message(STATUS "Using local PJPROJECT prefix: ${PJPROJECT_ROOT}")
+        # Rebuilding PJPROJECT can rename its libraries, which contain the OS version:
+        # configure again when that happens.
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+            "${PJPROJECT_ROOT}/lib/pkgconfig/libpjproject.pc")
     endif()
     find_package(PkgConfig REQUIRED)
+    # pkg_check_modules() otherwise keeps the library names of the first run forever.
+    unset(__pkg_config_checked_PJPROJECT CACHE)
     pkg_check_modules(PJPROJECT REQUIRED libpjproject)
     target_include_directories(eventgamer_pjproject INTERFACE ${PJPROJECT_INCLUDE_DIRS})
     target_compile_options(eventgamer_pjproject INTERFACE ${PJPROJECT_CFLAGS_OTHER})

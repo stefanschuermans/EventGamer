@@ -239,6 +239,9 @@ void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig 
     // sound, so send all of it.
     endpoint_config.medConfig.noVad = true;
     endpoint.libInit(endpoint_config);
+    // The limit is compiled into PJSIP, see build_pjsua2.sh.
+    std::cout << "Accepting up to " << endpoint_config.uaConfig.maxCalls
+              << " simultaneous calls, including the player." << std::endl;
 
     pj::TransportConfig transport;
     transport.port = 0; // Let the OS choose an available local SIP port.

@@ -22,6 +22,10 @@ set -euo pipefail
 
 # PJPROJECT contains the PJSUA2 C++ API. Everything stays inside this repository.
 readonly pjproject_version="2.17"
+# Most simultaneous calls: one player plus the queue; further callers hear a busy
+# signal. PJPROJECT's default is only 4. Above about 30, its limits on sockets
+# (PJ_IOQUEUE_MAX_HANDLES, 2 per call) and players (PJSUA_MAX_PLAYERS) also matter.
+readonly max_calls=20
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly repo_dir
 readonly dependency_dir="$repo_dir/.deps/pjproject"
@@ -70,10 +74,20 @@ if ! git -C "$source_dir" diff --quiet HEAD --; then
 fi
 
 cd "$source_dir"
+# PJPROJECT reads local settings from this file, which its own git ignores. Keep an
+# up-to-date file untouched, so rerunning this script does not recompile everything.
+config_site=pjlib/include/pj/config_site.h
+config_site_content="#define PJSUA_MAX_CALLS $max_calls"
+if [[ ! -f $config_site || $(<"$config_site") != "$config_site_content" ]]; then
+    printf '%s\n' "$config_site_content" > "$config_site"
+fi
 # WAV playback into calls needs no physical audio device. Keep bundled codecs.
 ./configure --prefix="$install_dir" --disable-video --disable-sound
 make dep
 make -j "$jobs"
+# Library names contain the OS version. Remove old ones, so an existing EventGamer
+# build cannot silently keep linking them after an OS update.
+rm -rf -- "$install_dir"
 make install
 
 if [[ ! -f $install_dir/include/pjsua2.hpp || ! -f $install_dir/lib/pkgconfig/libpjproject.pc ]]; then
