@@ -139,7 +139,7 @@ Config load_config(const std::filesystem::path &filename) {
         (void)value;
         const auto known =
             std::any_of(audio_key_names.begin(), audio_key_names.end(),
-                        [&](const auto &entry) { return entry.second == key.str(); });
+                        [&key = key](const auto &entry) { return entry.second == key.str(); });
         if (!known) {
             throw std::runtime_error("Unknown configuration key: audio." + std::string{key.str()});
         }
