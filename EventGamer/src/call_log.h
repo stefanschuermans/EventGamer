@@ -21,6 +21,7 @@
 #pragma once
 
 #include "call_record.h"
+#include "log_file.h"
 
 #include <filesystem>
 #include <string>
@@ -30,23 +31,21 @@ namespace eventgamer {
 // One line of JSON describing the call, without a line break.
 std::string to_json(const CallRecord &record);
 
-// Appends finished calls to one file per day, calls-YYYY-MM-DD.jsonl. A call
-// belongs to the local date it arrived on. Used on the main thread only.
+// Writes finished calls to calls-YYYY-MM-DD.jsonl, see DailyLog. A call belongs to
+// the local date it arrived on. Used on the main thread only.
 class CallLog {
   public:
-    // Creates the directory if needed. Throws std::runtime_error if today's file
-    // cannot be written, so a wrong path is noticed at startup.
     explicit CallLog(std::filesystem::path directory);
 
-    // Opens and closes the file each time, which covers midnight, restarts, and
-    // files moved away meanwhile. Never throws: problems are printed as warnings.
     void write(const CallRecord &record) noexcept;
 
     // The file that a call arriving at this time is written to.
-    std::filesystem::path file(CallRecord::WallClock::time_point start) const;
+    std::filesystem::path file(CallRecord::WallClock::time_point start) const {
+        return log_.file(start);
+    }
 
   private:
-    std::filesystem::path directory_;
+    DailyLog log_;
 };
 
 } // namespace eventgamer

@@ -18,16 +18,31 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include "app_log.h"
 #include "config.h"
 #include "shutdown.h"
 #include "sip.h"
+#include "version.h"
 
 #include <pjsua2.hpp>
 #include <toml++/toml.hpp>
 
 #include <exception>
 #include <iostream>
+#include <optional>
+#include <string>
 #include <string_view>
+
+namespace {
+
+// Prints an error that ends EventGamer, and logs it if the log is already open.
+void report_error(const std::string &message, std::optional<eventgamer::AppLog> &app_log) {
+    std::cerr << message << '\n';
+    if (app_log)
+        app_log->failed(message);
+}
+
+} // namespace
 
 int main(int argc, char *argv[]) {
     if (argc == 2 && std::string_view{argv[1]} == "--help") {
@@ -38,18 +53,25 @@ int main(int argc, char *argv[]) {
         std::cerr << "Usage: EventGamer <config.toml> [--sip-trace]\n";
         return 1;
     }
+    std::optional<eventgamer::AppLog> app_log;
     try {
         eventgamer::install_shutdown_handlers();
-        const auto config = eventgamer::load_config(std::filesystem::u8path(argv[1]));
+        const auto config_file = std::filesystem::u8path(argv[1]);
+        const auto config = eventgamer::load_config(config_file);
         std::cout << "Configuration loaded successfully.\n";
-        eventgamer::run_sip(config.sip, config.audio, config.osc, config.call_log, argc == 3);
+        if (config.call_log) {
+            app_log.emplace(config.call_log->directory, eventgamer::version,
+                            config_file.filename().u8string());
+        }
+        eventgamer::run_sip(config.sip, config.audio, config.osc, config.call_log,
+                            app_log ? &*app_log : nullptr, argc == 3);
         return 0;
     } catch (const toml::parse_error &error) {
         std::cerr << "Configuration parse error: " << error << '\n';
     } catch (const pj::Error &error) {
-        std::cerr << "SIP error: " << error.info() << '\n';
+        report_error("SIP error: " + error.info(), app_log);
     } catch (const std::exception &error) {
-        std::cerr << "EventGamer error: " << error.what() << '\n';
+        report_error(std::string{"EventGamer error: "} + error.what(), app_log);
     }
     return 1;
 }

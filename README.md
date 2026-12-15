@@ -34,7 +34,7 @@ Start with [EventGamer/example_configs/simple.toml](EventGamer/example_configs/s
   Phone calls cut bass and treble, so pick music with a clear melody, mix it quieter
   than the announcements, and make its end run smoothly into its start.
 - `[call_log]` (optional): set `directory` to record every call, including the
-  caller's number and name. See [Call log](#call-log).
+  caller's number and name, and what happens to EventGamer itself. See [Logs](#logs).
 
 Configure the MadMapper Snake implementation to accept `/snake/up`,
 `/snake/left`, `/snake/right`, `/snake/down`, and `/snake/stop`, each carrying an
@@ -66,12 +66,16 @@ cmake --build EventGamer/build
 ./EventGamer/build/EventGamer EventGamer/example_configs/simple.toml
 ```
 
-## Call log
+## Logs
 
 With a `[call_log]` section, EventGamer writes one line of JSON per finished call:
 who called, how long they waited and played, which keys they pressed, and how the call
 ended. There is one file per day, such as `EventGamer/logs/calls-2026-12-27.jsonl`.
 A call belongs to the day it arrived on; restarting continues the same file.
+
+A second daily file, such as `app-2026-12-27.jsonl`, explains quiet times: when
+EventGamer was started, stopped, or crashed, when calls could not reach it, and when
+MadMapper stopped responding. Use a separate directory for each running EventGamer.
 [EventGamer/README.md](EventGamer/README.md#call-log-format) explains every field.
 
 Print statistics with Python 3.7 or newer, also while EventGamer is running:

@@ -21,6 +21,7 @@
 #include "call_record.h"
 #include "game_logic.h"
 #include "game_protocol.h"
+#include "mapper_watch.h"
 #include "timeout_manager.h"
 
 #include <asio.hpp>
@@ -152,7 +153,8 @@ int main() {
         OSCTransport transport({AddressFamily::ipv4, "127.0.0.1", 0, "127.0.0.1", mapper.port()});
         GameProtocol protocol(transport);
         TimeoutManager timeout_manager;
-        GameLogic game(protocol, timeout_manager);
+        MapperWatch mapper_watch;
+        GameLogic game(protocol, timeout_manager, mapper_watch);
         // Let the fake mapper learn EventGamer's address for its replies.
         protocol.sendMessage({"/test/probe", {}});
         mapper.expect("/test/probe");
@@ -182,6 +184,13 @@ int main() {
             detach(player);
             mapper.expect("/snake/stop");
             require(player.hangups == 0, "Detaching must not hang up");
+            // The unanswered stop is noticed, and so is the next reply.
+            const auto later = MapperWatch::Clock::now() + MapperWatch::reply_timeout;
+            require(mapper_watch.poll(later) == MapperWatch::Change::silent,
+                    "Missing reply to the stop not noticed");
+            mapper.sendGameOver(protocol);
+            require(mapper_watch.poll(later) == MapperWatch::Change::responding,
+                    "Reply without a running game not noticed");
 
             require(player.call.result() == CallRecord::Result::left_game,
                     "Leaving a running game recorded with the wrong result");

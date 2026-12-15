@@ -20,6 +20,7 @@
 
 #include "game_logic.h"
 #include "game_protocol.h"
+#include "mapper_watch.h"
 #include "timeout_manager.h"
 
 #include <exception>
@@ -32,8 +33,10 @@ namespace eventgamer {
 // time out the game after not input for some time
 static const unsigned int no_input_timeout_seconds = 20;
 
-GameLogic::GameLogic(GameProtocol &protocol, TimeoutManager &timeout_manager)
-    : Logic(timeout_manager), protocol_(protocol), state_(State::no_player) {
+GameLogic::GameLogic(GameProtocol &protocol, TimeoutManager &timeout_manager,
+                     MapperWatch &mapper_watch)
+    : Logic(timeout_manager), protocol_(protocol), mapper_watch_(mapper_watch),
+      state_(State::no_player) {
     protocol_.setHandler([this](const OSCMessage &message) { messageReceived(message); });
 }
 
@@ -47,6 +50,7 @@ void GameLogic::messageReceived(const OSCMessage &message) {
     dumpMessage(message, std::cout);
     std::cout << std::endl;
     if (message.address == "/snake_reply/game_over") {
+        mapper_watch_.replyReceived();
         onGameOver();
     }
 }
@@ -193,6 +197,9 @@ void GameLogic::sendLeft() { sendMessage({"/snake/left", {1.0f}}); }
 
 void GameLogic::sendRight() { sendMessage({"/snake/right", {1.0f}}); }
 
-void GameLogic::sendStop() { sendMessage({"/snake/stop", {1.0f}}); }
+void GameLogic::sendStop() {
+    sendMessage({"/snake/stop", {1.0f}});
+    mapper_watch_.stopSent();
+}
 
 } // namespace eventgamer

@@ -18,7 +18,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Prints statistics from EventGamer's call logs (calls-YYYY-MM-DD.jsonl)."""
+"""Prints statistics from EventGamer's logs: calls-*.jsonl and app-*.jsonl."""
 
 import argparse
 import collections
@@ -48,9 +48,7 @@ class Call:
     """One line of the log."""
 
     def __init__(self, entry):
-        self.start = datetime.datetime.fromisoformat(entry["start"])
-        if self.start.tzinfo is None:
-            raise ValueError("start has no UTC offset")
+        self.start = parse_log_time(entry["start"])
         self.caller = str(entry["caller"])
         self.name = str(entry["name"])
         self.result = str(entry["result"])
@@ -75,6 +73,131 @@ class Call:
         return " ".join(filter(None, (self.caller or "unknown", self.name)))
 
 
+class Event:
+    """One line of the app log."""
+
+    def __init__(self, entry):
+        self.time = parse_log_time(entry["time"])
+        self.kind = str(entry["event"])
+        self.last_alive = None
+        if entry.get("last_alive"):
+            self.last_alive = parse_log_time(entry["last_alive"])
+        # An error message, or why the phone connection was lost.
+        self.text = str(entry.get("error") or entry.get("reason") or "")
+        if entry.get("code"):
+            self.text = f"{entry['code']} {self.text}".strip()
+        self.failed = "error" in entry
+
+
+class Span:
+    """A time from start to end, such as a run or an outage."""
+
+    def __init__(self, start, text=""):
+        self.start = start
+        self.end = None
+        self.text = text
+
+    @property
+    def seconds(self):
+        return (self.end - self.start).total_seconds()
+
+
+class AppHistory:
+    """What the app log says about EventGamer itself, limited to a time range."""
+
+    def __init__(self, events, alive, since, until):
+        self.known = bool(events)
+        self.runs = []
+        self.crashes = []  # from the last sign of life to the next start
+        self.errors = []
+        self.outages = {"sip": [], "madmapper": []}
+        self.open_run = None  # has not ended, or crashed without a start since
+        run, open_outages, last = None, {}, None
+
+        def end_run(time):
+            nonlocal run
+            if run:
+                run.end = max(run.start, time)
+                self.runs.append(run)
+            for outage in open_outages.values():
+                outage.end = max(outage.start, time)
+            open_outages.clear()
+            run = None
+
+        def begin_outage(name, event):
+            if name not in open_outages:
+                open_outages[name] = Span(event.time, event.text)
+                self.outages[name].append(open_outages[name])
+
+        def end_outage(name, event):
+            if name in open_outages:
+                open_outages.pop(name).end = event.time
+
+        for event in events:
+            if event.kind == "start":
+                if run:  # its end is missing, for example in a deleted file
+                    end_run(last)
+                run = Span(event.time)
+            elif event.kind == "crash":
+                # Entries after the last sign of life show that it ran longer.
+                signs = [time for time in (event.last_alive, last) if time]
+                crash = Span(max(signs, default=event.time))
+                crash.end = event.time
+                self.crashes.append(crash)
+                end_run(crash.start)
+            elif event.kind in ("stop", "start_failed"):
+                if event.failed:
+                    self.errors.append(Span(event.time, event.text))
+                    self.errors[-1].end = event.time
+                if event.kind == "stop":
+                    end_run(event.time)
+            elif event.kind == "sip_offline":
+                begin_outage("sip", event)
+            elif event.kind == "sip_online":
+                end_outage("sip", event)
+            elif event.kind == "madmapper_silent":
+                begin_outage("madmapper", event)
+            elif event.kind == "madmapper_responding":
+                end_outage("madmapper", event)
+            if event.kind != "start_failed":  # may be a second EventGamer
+                last = event.time
+        if run:
+            self.open_run = run
+            end_run(max([last, *alive]))
+            if until and self.open_run.end > until:
+                self.open_run = None  # what happened after the time range is not of interest
+
+        self.runs = clipped(self.runs, since, until)
+        self.crashes = clipped(self.crashes, since, until)
+        self.errors = clipped(self.errors, since, until)
+        self.outages = {name: clipped(spans, since, until)
+                        for name, spans in self.outages.items()}
+        if self.open_run not in self.runs:
+            self.open_run = None
+
+    def running_at(self, time):
+        return any(run.start <= time <= run.end for run in self.runs)
+
+
+def clipped(spans, since, until):
+    """Cuts the spans to the time range and drops those outside of it."""
+    inside = []
+    for span in spans:
+        if (since and span.end < since) or (until and span.start >= until):
+            continue
+        span.start = max(span.start, since) if since else span.start
+        span.end = min(span.end, until) if until else span.end
+        inside.append(span)
+    return inside
+
+
+def parse_log_time(text):
+    time = datetime.datetime.fromisoformat(text)
+    if time.tzinfo is None:
+        raise ValueError(f"{text} has no UTC offset")
+    return time
+
+
 def parse_time(text):
     try:
         time = datetime.datetime.fromisoformat(text)
@@ -85,22 +208,38 @@ def parse_time(text):
     return time if time.tzinfo else time.astimezone()  # local time
 
 
-def read_calls(paths):
-    """Returns all calls by start time. Damaged lines are reported and skipped."""
-    files = []
+def read_logs(paths):
+    """Returns calls and events by time, and when running EventGamers were last alive.
+
+    Damaged lines are reported and skipped.
+    """
+    files, alive = [], []
     for path in paths:
-        files += sorted(path.glob("calls-*.jsonl")) if path.is_dir() else [path]
-    calls = []
+        if not path.is_dir():
+            files.append(path)
+            continue
+        files += sorted([*path.glob("calls-*.jsonl"), *path.glob("app-*.jsonl")])
+        try:
+            alive.append(parse_log_time((path / "running.txt").read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            pass  # not running, or damaged by a power failure
+    calls, events = [], []
     for file in files:
         with open(file, encoding="utf-8", errors="replace") as lines:
             for number, line in enumerate(lines, 1):
                 if not line.strip():
                     continue
                 try:
-                    calls.append(Call(json.loads(line)))
+                    entry = json.loads(line)
+                    if "event" in entry:
+                        events.append(Event(entry))
+                    else:
+                        calls.append(Call(entry))
                 except (ValueError, KeyError, TypeError, AttributeError) as error:
                     print(f"Warning: {file}:{number} skipped: {error!r}", file=sys.stderr)
-    return sorted(calls, key=lambda call: call.start)
+    # Sorting is stable: a crash and the start that reports it stay in this order.
+    return (sorted(calls, key=lambda call: call.start),
+            sorted(events, key=lambda event: event.time), alive)
 
 
 def longest_queue(calls):
@@ -147,7 +286,37 @@ def row(label, value):
     print(f"  {label:<28}{value}")
 
 
-def print_overview(calls, games):
+def print_app(app, games):
+    heading("EventGamer")
+    running = sum(run.seconds for run in app.runs)
+    row("Running time", f"{duration(running)} in {count(len(app.runs), 'run')}")
+    playing = sum(call.play for call in games if app.running_at(call.start))
+    row("Someone was playing", f"{share(playing, running)} of that time")
+    if app.open_run:
+        end = app.open_run.end
+        age = datetime.datetime.now(datetime.timezone.utc) - end
+        if age < datetime.timedelta(minutes=3):  # updated once a minute
+            row("Still running", f"since {app.open_run.start:%Y-%m-%d %H:%M}")
+        else:
+            row("No sign of life since", f"{end:%Y-%m-%d %H:%M}, without a normal stop")
+    row("Crashes", len(app.crashes) or "none")
+    for crash in app.crashes:
+        print(f"    {crash.start:%Y-%m-%d %H:%M}, off for {duration(crash.seconds)}")
+    if app.errors:
+        row("Ended by an error", len(app.errors))
+        for error in app.errors:
+            print(f"    {error.start:%Y-%m-%d %H:%M}, {error.text}")
+    for label, outages in (("No phone connection", app.outages["sip"]),
+                           ("MadMapper not responding", app.outages["madmapper"])):
+        total = sum(outage.seconds for outage in outages)
+        row(label, f"{count(len(outages), 'time')}, {duration(total)} in total"
+            if outages else "never")
+        for outage in outages:
+            print(f"    {outage.start:%Y-%m-%d %H:%M} for {duration(outage.seconds)}"
+                  + (f", {outage.text}" if outage.text else ""))
+
+
+def print_overview(calls, games, app_known):
     heading("Overview")
     end = max(call.start + datetime.timedelta(seconds=call.seconds) for call in calls)
     row("Period", f"{calls[0].start:%Y-%m-%d %H:%M} to {end:%Y-%m-%d %H:%M}")
@@ -156,7 +325,9 @@ def print_overview(calls, games):
     row("Games played", len(games))
     period = (end - calls[0].start).total_seconds()
     playing = sum(call.play for call in games)
-    row("Total playing time", f"{duration(playing)} ({share(playing, period)} of the period)")
+    # The app log knows the running time, which is a better measure than the period.
+    row("Total playing time", duration(playing)
+        + ("" if app_known else f" ({share(playing, period)} of the period)"))
     print("\n  How calls ended")
     results = collections.Counter(call.result for call in calls)
     known = dict(RESULTS)
@@ -266,12 +437,14 @@ def print_people(calls, limit):
     for caller, own in sorted(people.items(), key=lambda item: (-len(item[1]), item[0]))[:limit]:
         name = next((call.name for call in reversed(own) if call.name), "")
         games = [call.play for call in own if call.play is not None]
-        print(f"  {len(own):>5}{len(games):>7}{duration(sum(games)):>15}  {caller} {name}".rstrip())
+        played = duration(sum(games))
+        print(f"  {len(own):>5}{len(games):>7}{played:>15}  {caller} {name}".rstrip())
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("logs", nargs="+", type=pathlib.Path, help="log directory or files")
+    parser.add_argument("logs", nargs="+", type=pathlib.Path,
+                        help="log directory or single log files")
     parser.add_argument("--since", type=parse_time, metavar="TIME",
                         help="only calls from this local time on, e.g. '2026-12-27 18:00'")
     parser.add_argument("--until", type=parse_time, metavar="TIME",
@@ -280,16 +453,22 @@ def main():
                         help="number of frequent callers to list (default: %(default)s)")
     arguments = parser.parse_args()
     try:
-        calls = read_calls(arguments.logs)
+        calls, events, alive = read_logs(arguments.logs)
     except OSError as error:
-        sys.exit(f"Cannot read call log: {error}")
+        sys.exit(f"Cannot read log: {error}")
     calls = [call for call in calls
              if (arguments.since is None or call.start >= arguments.since)
              and (arguments.until is None or call.start < arguments.until)]
-    if not calls:
-        sys.exit("No calls found.")
     games = [call for call in calls if call.play is not None]
-    print_overview(calls, games)
+    app = AppHistory(events, alive, arguments.since, arguments.until)
+    if app.known:
+        print_app(app, games)
+    if not calls:
+        if not app.known:
+            sys.exit("Nothing found.")
+        print("\nNo calls found.")
+        return
+    print_overview(calls, games, app.known)
     print_queue(calls)
     print_game(calls, games)
     print_buttons(calls, games)

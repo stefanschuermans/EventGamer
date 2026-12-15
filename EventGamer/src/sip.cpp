@@ -19,10 +19,12 @@
  */
 
 #include "sip.h"
+#include "app_log.h"
 #include "call.h"
 #include "call_log.h"
 #include "game_logic.h"
 #include "game_protocol.h"
+#include "mapper_watch.h"
 #include "osc_transport.h"
 #include "queue_logic.h"
 #include "registration_retry.h"
@@ -44,11 +46,11 @@ namespace {
 
 class SipAccount final : public pj::Account {
   public:
-    // Without a call log, finished calls are not recorded.
+    // Both logs may be null.
     SipAccount(const AudioConfig &audio, std::shared_ptr<GameLogic> game_logic,
-               TimeoutManager &timeout_manager, CallLog *call_log)
+               TimeoutManager &timeout_manager, CallLog *call_log, AppLog *app_log)
         : audio_config_(audio), game_logic_(std::move(game_logic)),
-          timeout_manager_(timeout_manager), call_log_(call_log) {}
+          timeout_manager_(timeout_manager), call_log_(call_log), app_log_(app_log) {}
 
     ~SipAccount() override {
         // Detach logic while the OSC transport is still alive so the current
@@ -133,6 +135,8 @@ class SipAccount final : public pj::Account {
             const auto delay = registration_retry_.failed(RegistrationRetry::Clock::now());
             std::cerr << "Cannot send SIP registration: " << error.info() << "; retrying in "
                       << delay.count() << " s" << std::endl;
+            if (app_log_)
+                app_log_->sipOffline(0, error.reason);
         }
     }
 
@@ -150,9 +154,17 @@ class SipAccount final : public pj::Account {
             const bool failed = parameter.status != PJ_SUCCESS || code < 0 || code >= 300;
             if (info.regIsActive) {
                 registration_retry_.succeeded();
+                if (app_log_)
+                    app_log_->sipOnline();
             } else if (failed) {
                 const auto delay = registration_retry_.failed(RegistrationRetry::Clock::now());
                 std::cout << "; retrying in " << delay.count() << " s";
+                if (app_log_) {
+                    auto reason = parameter.reason;
+                    if (reason.empty() && parameter.status != PJ_SUCCESS)
+                        reason = pj::Endpoint::instance().utilStrError(parameter.status);
+                    app_log_->sipOffline(code > 0 ? static_cast<unsigned int>(code) : 0, reason);
+                }
             }
             std::cout << std::endl;
         } catch (const pj::Error &error) {
@@ -197,6 +209,7 @@ class SipAccount final : public pj::Account {
     std::shared_ptr<GameLogic> game_logic_;
     TimeoutManager &timeout_manager_;
     CallLog *call_log_;
+    AppLog *app_log_;
     RegistrationRetry registration_retry_;
     // Oldest accepted call first; erase preserves the order of remaining calls.
     std::vector<std::unique_ptr<ActiveCall>> calls_;
@@ -238,10 +251,23 @@ class SipEndpoint final {
     SipEndpoint &operator=(const SipEndpoint &) = delete;
 };
 
+void report_mapper_change(MapperWatch::Change change, AppLog *app_log) {
+    if (change == MapperWatch::Change::silent) {
+        std::cerr << "Warning: MadMapper did not answer the stop message within "
+                  << MapperWatch::reply_timeout.count() << " s" << std::endl;
+        if (app_log)
+            app_log->mapperSilent();
+    } else {
+        std::cout << "MadMapper responds again" << std::endl;
+        if (app_log)
+            app_log->mapperResponding();
+    }
+}
+
 } // namespace
 
 void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig &osc,
-             const std::optional<CallLogConfig> &call_log_config, bool sip_trace) {
+             const std::optional<CallLogConfig> &call_log_config, AppLog *app_log, bool sip_trace) {
     // Keep URI construction unambiguous until separate domain/proxy settings exist.
     if (config.server.find_first_of(" \t\r\n@;/<>?#") != std::string::npos ||
         config.server.find("://") != std::string::npos || config.server.rfind("sip:", 0) == 0 ||
@@ -305,8 +331,9 @@ void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig 
     OSCTransport osc_transport(osc);
     GameProtocol game_protocol(osc_transport);
     TimeoutManager timeout_manager;
-    auto game_logic = std::make_shared<GameLogic>(game_protocol, timeout_manager);
-    SipAccount account(audio, game_logic, timeout_manager, call_log_pointer);
+    MapperWatch mapper_watch;
+    auto game_logic = std::make_shared<GameLogic>(game_protocol, timeout_manager, mapper_watch);
+    SipAccount account(audio, game_logic, timeout_manager, call_log_pointer, app_log);
     pj::AccountConfig account_config;
     account_config.idUri = "sip:" + config.username + "@" + config.server;
     account_config.regConfig.registrarUri = "sip:" + config.server;
@@ -322,6 +349,8 @@ void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig 
     }
     account.create(account_config);
     std::cout << "SIP started; waiting for registration and shutdown events." << std::endl;
+    if (app_log)
+        app_log->started(endpoint_config.uaConfig.maxCalls);
 
     while (!shutdown_requested()) {
         const int result = endpoint.libHandleEvents(10);
@@ -330,11 +359,19 @@ void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig 
         account.retry_registration_if_due();
         account.remove_finished_calls();
         account.process_audio_events();
+        if (const auto change = mapper_watch.poll())
+            report_mapper_change(*change, app_log);
+        if (app_log)
+            app_log->poll();
         if (result < 0 && !shutdown_requested()) {
             throw std::runtime_error("SIP event processing failed: " + std::to_string(result));
         }
     }
     std::cout << "Shutting down SIP." << std::endl;
+    // Log this first: unregistering can take seconds, and whoever stops EventGamer
+    // may lose patience and kill it, which is no crash.
+    if (app_log)
+        app_log->stopped(shutdown_reason());
     // Account destruction initiates unregistration; libDestroy waits for it.
 }
 

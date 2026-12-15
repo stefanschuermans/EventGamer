@@ -205,6 +205,35 @@ Calls still connected during a normal shutdown are logged. After a crash they ar
 `ActiveCall` owns a `CallRecord`; `QueueLogic` and `GameLogic` report each step to it
 through `Logic::record()`, and `CallLog` writes it once the call has ended.
 
+## App log format
+
+`app-YYYY-MM-DD.jsonl` in the same directory has one line per event, named after the
+local date of the event:
+
+```json
+{"time": "2026-12-27T21:00:00.000+01:00", "event": "start", "version": "0.1.0 (a6d8a88)", "config": "epvpn-snake.toml", "max_calls": 20}
+{"time": "2026-12-27T22:10:00.000+01:00", "event": "sip_offline", "code": 503, "reason": "Service Unavailable"}
+```
+
+| `event` | Meaning and further fields |
+|---|---|
+| `start` | Ready for calls: `version` with the Git commit, `config` file, `max_calls` |
+| `stop` | `reason` is the signal, such as `SIGINT` for Ctrl+C, or `error` with an `error` message |
+| `start_failed` | Ended before it was ready, with the `error`; errors in the config file are only printed |
+| `crash` | Found at the next start: the previous run did not stop normally. `last_alive` is up to a minute before the crash |
+| `sip_online`, `sip_offline` | Registered, so calls can arrive; or not, with SIP `code` and `reason` |
+| `madmapper_silent`, `madmapper_responding` | No game-over reply within 5 s of `/snake/stop`; a reply arrived again |
+
+A version ending in `-dirty` was built with uncommitted changes. Connection states are
+logged only when they change. A lost SIP connection is noticed at the next registration
+refresh, so up to five minutes late. MadMapper is only checked when a player leaves a
+running game.
+
+A crash cannot log itself, so EventGamer writes the time to `running.txt` once a minute
+and deletes the file on a normal stop. If it still exists at the next start, the previous
+run crashed, was killed, or lost power. For the cause, see the console output or, on
+macOS, the crash reports in `~/Library/Logs/DiagnosticReports`.
+
 Run the tests with:
 
 ```sh

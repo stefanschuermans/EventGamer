@@ -20,6 +20,7 @@
 
 """Runs call_report.py on small made-up logs and compares the numbers it prints."""
 
+import datetime
 import json
 import pathlib
 import subprocess
@@ -49,6 +50,10 @@ def call(start, caller, name, result, seconds=None, position=0, wait=0.0, keys=0
     if game:
         entry["game"] = game
     return entry
+
+
+def event(time, kind, **details):
+    return {"time": time, "event": kind, **details}
 
 
 FIRST_DAY = [
@@ -127,6 +132,80 @@ class CallReportTest(unittest.TestCase):
         output = self.report(self.logs / "calls-2026-12-28.jsonl").stdout
         self.expect(output, "Calls", "2")
 
+    def test_app_log(self):
+        self.write("app-2026-12-27.jsonl", [
+            event("2026-12-27T21:00:00.000+01:00", "start", version="1", config="a.toml"),
+            event("2026-12-27T21:00:01.000+01:00", "sip_online"),
+            event("2026-12-27T22:10:00.000+01:00", "sip_offline", code=503, reason="Unavailable"),
+            event("2026-12-27T22:13:00.000+01:00", "sip_online"),
+            event("2026-12-27T23:00:00.000+01:00", "madmapper_silent"),
+        ])
+        self.write("app-2026-12-28.jsonl", [
+            # Crashed after 23:30, which also ends the MadMapper outage.
+            event("2026-12-28T00:20:00.000+01:00", "crash",
+                  last_alive="2026-12-27T23:30:00.000+01:00"),
+            event("2026-12-28T00:20:00.000+01:00", "start"),
+            event("2026-12-28T01:50:00.000+01:00", "stop", reason="error", error="SIP error: x"),
+            event("2026-12-28T01:55:00.000+01:00", "start_failed", error="Cannot bind"),
+            event("2026-12-28T02:00:00.000+01:00", "start"),
+            event("2026-12-28T03:00:00.000+01:00", "stop", reason="SIGINT"),
+        ])
+        result = self.report(self.logs)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        output = result.stdout
+        self.expect(output, "Running time", "5:00:00 h in 3 runs")
+        self.expect(output, "Someone was playing", "3% of that time")
+        self.expect(output, "Crashes", "1")
+        self.expect(output, "2026-12-27 23:30,", "off for 50:00 min")
+        self.expect(output, "Ended by an error", "2")
+        self.expect(output, "2026-12-28 01:50,", "SIP error: x")
+        self.expect(output, "2026-12-28 01:55,", "Cannot bind")
+        self.expect(output, "No phone connection", "1 time, 3:00 min in total")
+        self.expect(output, "2026-12-27 22:10", "for 3:00 min, 503 Unavailable")
+        self.expect(output, "MadMapper not responding", "1 time, 30:00 min in total")
+        self.expect(output, "Total playing time", "7:50 min")
+        self.assertNotIn("Still running", output)
+        self.assertNotIn("No sign of life", output)
+
+        # Runs and outages are cut to the time range.
+        output = self.report(self.logs, "--since", "2026-12-27T22:11:00+01:00",
+                             "--until", "2026-12-27T22:21:00+01:00").stdout
+        self.expect(output, "Running time", "10:00 min in 1 run")
+        self.expect(output, "Crashes", "none")
+        self.expect(output, "No phone connection", "1 time, 2:00 min in total")
+        self.expect(output, "MadMapper not responding", "never")
+        self.assertIn("No calls found.", output)
+
+    def test_crash_after_last_sign_of_life(self):
+        self.write("app-2026-12-27.jsonl", [
+            event("2026-12-27T21:00:00.000+01:00", "start"),
+            event("2026-12-27T21:00:40.000+01:00", "sip_online"),
+            event("2026-12-27T21:05:00.000+01:00", "start_failed", error="Cannot bind"),
+            event("2026-12-27T21:10:40.000+01:00", "crash",
+                  last_alive="2026-12-27T21:00:00.000+01:00"),
+            event("2026-12-27T21:10:40.000+01:00", "start"),
+            event("2026-12-27T21:20:40.000+01:00", "stop", reason="SIGINT"),
+        ])
+        output = self.report(self.logs).stdout
+        self.expect(output, "2026-12-27 21:00,", "off for 10:00 min")
+        self.expect(output, "Running time", "10:40 min in 2 runs")
+
+    def test_run_without_end(self):
+        now = datetime.datetime.now().astimezone()
+        ago = lambda **time: (now - datetime.timedelta(**time)).isoformat(timespec="milliseconds")
+        self.write("app-now.jsonl", [event(ago(hours=2), "start")])
+        (self.logs / "running.txt").write_text(ago(seconds=30))
+        self.assertIn("Still running", self.report(self.logs).stdout)
+        (self.logs / "running.txt").write_text(ago(hours=1))
+        output = self.report(self.logs).stdout
+        self.assertIn("No sign of life since", output)
+        self.expect(output, "Running time", "1:00:00 h in 1 run")
+        output = self.report(self.logs, "--until", ago(minutes=90)).stdout
+        self.assertNotIn("No sign of life", output)
+        self.expect(output, "Running time", "30:00 min in 1 run")
+        (self.logs / "running.txt").write_text("")  # damaged
+        self.assertEqual(self.report(self.logs).returncode, 0)
+
     def test_damaged_lines_are_skipped(self):
         self.write("calls-2026-12-28.jsonl", SECOND_DAY, '[]\n{"start": "x"}\n\n{"start": "2026-')
         result = self.report(self.logs)
@@ -145,7 +224,7 @@ class CallReportTest(unittest.TestCase):
         self.assertNotEqual(self.report(self.logs, "--since", "2027-01-01").returncode, 0)
         missing = self.report(self.logs / "missing.jsonl")
         self.assertEqual((missing.returncode, missing.stdout), (1, ""))
-        self.assertIn("Cannot read call log", missing.stderr)
+        self.assertIn("Cannot read log", missing.stderr)
 
 
 if __name__ == "__main__":
