@@ -235,6 +235,9 @@ void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig 
     endpoint_config.logConfig.level = sip_trace ? 5 : 3;
     endpoint_config.logConfig.consoleLevel = sip_trace ? 4 : 3;
     endpoint_config.logConfig.msgLogging = sip_trace;
+    // Silence detection drops quiet audio, such as a soft "s" at the start of a
+    // sound, so send all of it.
+    endpoint_config.medConfig.noVad = true;
     endpoint.libInit(endpoint_config);
 
     pj::TransportConfig transport;
