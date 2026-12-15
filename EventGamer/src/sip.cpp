@@ -20,6 +20,7 @@
 
 #include "sip.h"
 #include "call.h"
+#include "call_log.h"
 #include "game_logic.h"
 #include "game_protocol.h"
 #include "osc_transport.h"
@@ -33,6 +34,7 @@
 #include <algorithm>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -42,21 +44,25 @@ namespace {
 
 class SipAccount final : public pj::Account {
   public:
+    // Without a call log, finished calls are not recorded.
     SipAccount(const AudioConfig &audio, std::shared_ptr<GameLogic> game_logic,
-               TimeoutManager &timeout_manager)
+               TimeoutManager &timeout_manager, CallLog *call_log)
         : audio_config_(audio), game_logic_(std::move(game_logic)),
-          timeout_manager_(timeout_manager) {}
+          timeout_manager_(timeout_manager), call_log_(call_log) {}
 
     ~SipAccount() override {
         // Detach logic while the OSC transport is still alive so the current
         // game receives its stop message, including during exception unwinding.
         for (const auto &call : calls_) {
+            call->record().shutDown();
+            call->record().ended();
             try {
                 call->setLogic(nullptr);
             } catch (const std::exception &error) {
                 std::cerr << "Cannot detach call logic during shutdown: " << error.what()
                           << std::endl;
             }
+            log_call(*call);
         }
         // Destroy remaining calls while their account and endpoint are alive.
         calls_.clear();
@@ -76,6 +82,7 @@ class SipAccount final : public pj::Account {
                 } catch (const std::exception &error) {
                     std::cerr << "Cannot detach logic of ended call: " << error.what() << std::endl;
                 }
+                log_call(*call);
             }
         }
         calls_.erase(std::remove_if(calls_.begin(), calls_.end(),
@@ -90,6 +97,8 @@ class SipAccount final : public pj::Account {
         std::cout << "Incoming SIP call " << parameter.callId << std::endl;
         try {
             auto call = std::make_unique<ActiveCall>(*this, parameter.callId, audio_config_);
+            call->startRecord();
+            call->record().queued(static_cast<unsigned int>(calls_.size()));
             call->setLogic(std::make_shared<QueueLogic>(timeout_manager_));
             auto &active = *call;
             // Incoming callbacks and answers run serially on main. Append before
@@ -154,6 +163,11 @@ class SipAccount final : public pj::Account {
     }
 
   private:
+    void log_call(ActiveCall &call) {
+        if (call_log_)
+            call_log_->write(call.record());
+    }
+
     void update_queue_positions() {
         if (!calls_.empty() && calls_.front()->logic != game_logic_) {
             calls_.front()->setLogic(game_logic_);
@@ -166,6 +180,7 @@ class SipAccount final : public pj::Account {
     void end_failed_call(int call_id) {
         for (const auto &call : calls_) {
             if (call->getId() == call_id && !call->finished()) {
+                call->record().failed();
                 try {
                     pj::CallOpParam response;
                     response.statusCode = PJSIP_SC_INTERNAL_SERVER_ERROR;
@@ -181,6 +196,7 @@ class SipAccount final : public pj::Account {
     AudioConfig audio_config_;
     std::shared_ptr<GameLogic> game_logic_;
     TimeoutManager &timeout_manager_;
+    CallLog *call_log_;
     RegistrationRetry registration_retry_;
     // Oldest accepted call first; erase preserves the order of remaining calls.
     std::vector<std::unique_ptr<ActiveCall>> calls_;
@@ -189,17 +205,28 @@ class SipAccount final : public pj::Account {
 // Declared before the account so the account is destroyed before the endpoint.
 class DiagnosticEndpoint final : public pj::Endpoint {
   public:
+    explicit DiagnosticEndpoint(CallLog *call_log) : call_log_(call_log) {}
+
     void onRejectedIncomingCall(pj::OnRejectedIncomingCallParam &parameter) override {
         std::cerr << "Incoming SIP call rejected by PJSIP: " << parameter.statusCode << " "
                   << parameter.reason << std::endl;
+        // Without a free line PJSIP answers busy and onIncomingCall() never runs.
+        if (call_log_ && parameter.callId == PJSUA_INVALID_ID) {
+            CallRecord record(parse_caller(parameter.remoteInfo));
+            record.turnedAway();
+            call_log_->write(record);
+        }
     }
+
+  private:
+    CallLog *call_log_;
 };
 
 class SipEndpoint final {
   public:
     DiagnosticEndpoint endpoint;
 
-    SipEndpoint() { endpoint.libCreate(); }
+    explicit SipEndpoint(CallLog *call_log) : endpoint(call_log) { endpoint.libCreate(); }
     ~SipEndpoint() {
         try {
             endpoint.libDestroy();
@@ -214,7 +241,7 @@ class SipEndpoint final {
 } // namespace
 
 void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig &osc,
-             bool sip_trace) {
+             const std::optional<CallLogConfig> &call_log_config, bool sip_trace) {
     // Keep URI construction unambiguous until separate domain/proxy settings exist.
     if (config.server.find_first_of(" \t\r\n@;/<>?#") != std::string::npos ||
         config.server.find("://") != std::string::npos || config.server.rfind("sip:", 0) == 0 ||
@@ -227,7 +254,15 @@ void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig 
             "sip.username must be a SIP user name without a domain or URI prefix");
     }
 
-    SipEndpoint runtime;
+    // Declared first, so it outlives the endpoint and account that write to it.
+    std::optional<CallLog> call_log;
+    if (call_log_config) {
+        call_log.emplace(call_log_config->directory);
+        std::cout << "Logging calls to " << call_log_config->directory.u8string() << std::endl;
+    }
+    CallLog *const call_log_pointer = call_log ? &*call_log : nullptr;
+
+    SipEndpoint runtime(call_log_pointer);
     auto &endpoint = runtime.endpoint;
     pj::EpConfig endpoint_config;
     endpoint_config.uaConfig.threadCnt = 0;
@@ -271,7 +306,7 @@ void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig 
     GameProtocol game_protocol(osc_transport);
     TimeoutManager timeout_manager;
     auto game_logic = std::make_shared<GameLogic>(game_protocol, timeout_manager);
-    SipAccount account(audio, game_logic, timeout_manager);
+    SipAccount account(audio, game_logic, timeout_manager, call_log_pointer);
     pj::AccountConfig account_config;
     account_config.idUri = "sip:" + config.username + "@" + config.server;
     account_config.regConfig.registrarUri = "sip:" + config.server;

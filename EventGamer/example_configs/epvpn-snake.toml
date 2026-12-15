@@ -29,3 +29,8 @@ bind_host = "127.0.0.1"
 bind_port = 9001
 remote_host = "127.0.0.1"
 remote_port = 8011
+
+# Optional log of every call as JSON, one file per day. Contains phone numbers.
+# The directory is relative to this file and created if needed.
+[call_log]
+directory = "../logs"

@@ -18,6 +18,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include "call_record.h"
 #include "game_logic.h"
 #include "game_protocol.h"
 #include "timeout_manager.h"
@@ -51,13 +52,17 @@ class FakeClient final : public Client {
     void playAudioLoop(AudioKey audio) override { looped.push_back(audio); }
     void hangUp() override {
         ++hangups;
+        call.ended();
         if (auto *current = logic) {
             logic = nullptr;
             current->clientDetach();
         }
     }
 
+    CallRecord &record() override { return call; }
+
     Logic *logic = nullptr;
+    CallRecord call;
     std::vector<AudioKey> played;
     std::vector<AudioKey> looped;
     unsigned int hangups = 0;
@@ -177,6 +182,14 @@ int main() {
             detach(player);
             mapper.expect("/snake/stop");
             require(player.hangups == 0, "Detaching must not hang up");
+
+            require(player.call.result() == CallRecord::Result::left_game,
+                    "Leaving a running game recorded with the wrong result");
+            const auto &keys = player.call.game();
+            require(keys && keys->up == 1 && keys->left == 1 && keys->down == 0 &&
+                        keys->right == 0 && keys->ignored == 1 && keys->other == 1,
+                    "Key presses recorded wrongly");
+            require(player.call.firstKeyDelay().has_value(), "First direction not recorded");
         }
 
         {
@@ -208,6 +221,11 @@ int main() {
             require(player.hangups == 0, "Hung up before the announcement finished");
             game.audioFinished(AudioKey::game_over);
             require(player.hangups == 1, "Not hung up after game over announcement");
+            require(player.call.result() == CallRecord::Result::game_over,
+                    "Finished game recorded with the wrong result");
+            require(player.call.playDuration().has_value(), "Playing time not recorded");
+            require(player.call.game()->down == 1 && player.call.game()->ignored == 1,
+                    "Key after game over not recorded as ignored");
             // The game already ended on the MadMapper side: no stop.
             mapper.expectNothing();
         }

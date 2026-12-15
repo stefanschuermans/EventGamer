@@ -22,10 +22,13 @@
 
 #include "config.h"
 
+#include <optional>
+
 namespace eventgamer {
 
 // Runs on main until a shutdown request, refreshing registration automatically.
+// Finished calls are written to the call log, if one is configured.
 void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig &osc,
-             bool sip_trace = false);
+             const std::optional<CallLogConfig> &call_log_config, bool sip_trace = false);
 
 } // namespace eventgamer

@@ -82,6 +82,7 @@ add_executable(EventGamer
     src/sip.cpp src/sip.h src/shutdown.cpp src/shutdown.h
     src/registration_retry.cpp src/registration_retry.h
     src/call.cpp src/call.h
+    src/call_log.cpp src/call_log.h src/call_record.cpp src/call_record.h
     src/client.h src/logic.cpp src/logic.h
     src/timeout_manager.cpp src/timeout_manager.h
     src/queue_logic.cpp src/queue_logic.h
@@ -94,7 +95,8 @@ target_link_libraries(EventGamer PRIVATE tomlplusplus::tomlplusplus eventgamer_p
 
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(timeout_manager_test tests/timeout_manager_test.cpp src/timeout_manager.cpp src/logic.cpp)
+    add_executable(timeout_manager_test tests/timeout_manager_test.cpp
+        src/timeout_manager.cpp src/logic.cpp src/call_record.cpp)
     target_include_directories(timeout_manager_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_features(timeout_manager_test PRIVATE cxx_std_17)
     add_test(NAME timeout_manager COMMAND timeout_manager_test)
@@ -111,10 +113,24 @@ if(BUILD_TESTING)
     set_tests_properties(osc_protocol_ipv6 PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(osc_protocol_ipv4 osc_protocol_ipv6 osc_protocol_auto PROPERTIES TIMEOUT 10)
     add_executable(game_logic_test tests/game_logic_test.cpp
-        src/game_logic.cpp src/timeout_manager.cpp src/logic.cpp)
+        src/game_logic.cpp src/timeout_manager.cpp src/logic.cpp src/call_record.cpp)
     target_link_libraries(game_logic_test PRIVATE eventgamer_osc eventgamer_asio eventgamer_oscpack)
     add_test(NAME game_logic COMMAND game_logic_test)
     set_tests_properties(game_logic PROPERTIES TIMEOUT 10)
+    add_executable(call_record_test tests/call_record_test.cpp src/call_record.cpp)
+    target_include_directories(call_record_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_features(call_record_test PRIVATE cxx_std_17)
+    add_test(NAME call_record COMMAND call_record_test)
+    add_executable(call_log_test tests/call_log_test.cpp src/call_log.cpp src/call_record.cpp)
+    target_include_directories(call_log_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_features(call_log_test PRIVATE cxx_std_17)
+    add_test(NAME call_log COMMAND call_log_test)
+    # The report script needs Python only at run time, so its test is optional too.
+    find_package(Python3 3.7 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME call_report COMMAND Python3::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/call_report_test.py")
+    endif()
 endif()
 if(MSVC)
     target_compile_options(EventGamer PRIVATE /W4 /permissive- /utf-8)

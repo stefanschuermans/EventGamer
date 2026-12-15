@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 
 namespace eventgamer {
@@ -65,10 +66,15 @@ struct OscConfig {
     std::uint16_t remote_port;
 };
 
+struct CallLogConfig {
+    std::filesystem::path directory;
+};
+
 struct Config {
     SipConfig sip;
     AudioConfig audio;
     OscConfig osc;
+    std::optional<CallLogConfig> call_log; // calls are not logged without it
 };
 
 Config load_config(const std::filesystem::path &filename);

@@ -29,6 +29,16 @@ namespace eventgamer {
 ActiveCall::ActiveCall(pj::Account &account, int call_id, const AudioConfig &audio)
     : pj::Call(account, call_id), audio_config_(audio) {}
 
+void ActiveCall::startRecord() {
+    try {
+        record_ = CallRecord(parse_caller(getInfo().remoteUri));
+    } catch (const pj::Error &error) {
+        // The call itself may still work: keep the record without a caller.
+        std::cerr << "Warning: SIP call " << getId() << ": cannot read caller: " << error.info()
+                  << std::endl;
+    }
+}
+
 void ActiveCall::playAudio(AudioKey audio) { startPlayer(audio, false); }
 
 void ActiveCall::playAudioLoop(AudioKey audio) { startPlayer(audio, true); }
@@ -94,6 +104,7 @@ void ActiveCall::processAudioEvents() {
 }
 
 void ActiveCall::hangUp() {
+    record_.ended();
     setLogic(nullptr);
     if (disconnected_) {
         return;
@@ -135,6 +146,7 @@ void ActiveCall::onCallState(pj::OnCallStateParam &) {
         if (info.state == PJSIP_INV_STATE_DISCONNECTED) {
             // The account removes this object after the callback has returned.
             disconnected_ = true;
+            record_.ended();
         }
     } catch (const pj::Error &error) {
         std::cerr << "Cannot read call state: " << error.info() << std::endl;
@@ -158,6 +170,7 @@ void ActiveCall::onCallMediaState(pj::OnCallMediaStateParam &) {
     } catch (const pj::Error &error) {
         std::cerr << "Cannot play queue audio: " << error.info() << std::endl;
         // A caller without working queue audio cannot participate yet.
+        record_.failed();
         try {
             pj::CallOpParam response;
             response.statusCode = PJSIP_SC_INTERNAL_SERVER_ERROR;

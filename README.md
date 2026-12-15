@@ -33,6 +33,8 @@ Start with [EventGamer/example_configs/simple.toml](EventGamer/example_configs/s
   game-start announcement until the game-over announcement or the end of the call.
   Phone calls cut bass and treble, so pick music with a clear melody, mix it quieter
   than the announcements, and make its end run smoothly into its start.
+- `[call_log]` (optional): set `directory` to record every call, including the
+  caller's number and name. See [Call log](#call-log).
 
 Configure the MadMapper Snake implementation to accept `/snake/up`,
 `/snake/left`, `/snake/right`, `/snake/down`, and `/snake/stop`, each carrying an
@@ -63,6 +65,24 @@ cmake -S EventGamer -B EventGamer/build -G Ninja
 cmake --build EventGamer/build
 ./EventGamer/build/EventGamer EventGamer/example_configs/simple.toml
 ```
+
+## Call log
+
+With a `[call_log]` section, EventGamer writes one line of JSON per finished call:
+who called, how long they waited and played, which keys they pressed, and how the call
+ended. There is one file per day, such as `EventGamer/logs/calls-2026-12-27.jsonl`.
+A call belongs to the day it arrived on; restarting continues the same file.
+[EventGamer/README.md](EventGamer/README.md#call-log-format) explains every field.
+
+Print statistics with Python 3.7 or newer, also while EventGamer is running:
+
+```sh
+EventGamer/tools/call_report.py EventGamer/logs
+EventGamer/tools/call_report.py EventGamer/logs --since "2026-12-27 18:00" --until "2026-12-28 04:00"
+```
+
+The logs contain phone numbers. `EventGamer/logs/` is gitignored; if you choose another
+directory, keep it out of version control too. Old files are never deleted.
 
 See [EventGamer/README.md](EventGamer/README.md) for dependencies and build details,
 and [MockMapper/README.md](MockMapper/README.md) for the OSC test receiver.
