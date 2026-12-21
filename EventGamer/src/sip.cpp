@@ -47,9 +47,10 @@ namespace {
 class SipAccount final : public pj::Account {
   public:
     // Both logs may be null.
-    SipAccount(const AudioConfig &audio, std::shared_ptr<GameLogic> game_logic,
-               TimeoutManager &timeout_manager, CallLog *call_log, AppLog *app_log)
-        : audio_config_(audio), game_logic_(std::move(game_logic)),
+    SipAccount(const AudioConfig &audio, const QueueConfig &queue,
+               std::shared_ptr<GameLogic> game_logic, TimeoutManager &timeout_manager,
+               CallLog *call_log, AppLog *app_log)
+        : audio_config_(audio), queue_config_(queue), game_logic_(std::move(game_logic)),
           timeout_manager_(timeout_manager), call_log_(call_log), app_log_(app_log) {}
 
     ~SipAccount() override {
@@ -101,7 +102,7 @@ class SipAccount final : public pj::Account {
             auto call = std::make_unique<ActiveCall>(*this, parameter.callId, audio_config_);
             call->startRecord();
             call->record().queued(static_cast<unsigned int>(calls_.size()));
-            call->setLogic(std::make_shared<QueueLogic>(timeout_manager_));
+            call->setLogic(std::make_shared<QueueLogic>(timeout_manager_, queue_config_));
             auto &active = *call;
             // Incoming callbacks and answers run serially on main. Append before
             // answer(), which may itself invoke call callbacks synchronously.
@@ -206,6 +207,7 @@ class SipAccount final : public pj::Account {
     }
 
     AudioConfig audio_config_;
+    QueueConfig queue_config_;
     std::shared_ptr<GameLogic> game_logic_;
     TimeoutManager &timeout_manager_;
     CallLog *call_log_;
@@ -267,7 +269,8 @@ void report_mapper_change(MapperWatch::Change change, AppLog *app_log) {
 } // namespace
 
 void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig &osc,
-             const std::optional<CallLogConfig> &call_log_config, AppLog *app_log, bool sip_trace) {
+             const QueueConfig &queue, const std::optional<CallLogConfig> &call_log_config,
+             AppLog *app_log, bool sip_trace) {
     // Keep URI construction unambiguous until separate domain/proxy settings exist.
     if (config.server.find_first_of(" \t\r\n@;/<>?#") != std::string::npos ||
         config.server.find("://") != std::string::npos || config.server.rfind("sip:", 0) == 0 ||
@@ -333,7 +336,7 @@ void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig 
     TimeoutManager timeout_manager;
     MapperWatch mapper_watch;
     auto game_logic = std::make_shared<GameLogic>(game_protocol, timeout_manager, mapper_watch);
-    SipAccount account(audio, game_logic, timeout_manager, call_log_pointer, app_log);
+    SipAccount account(audio, queue, game_logic, timeout_manager, call_log_pointer, app_log);
     pj::AccountConfig account_config;
     account_config.idUri = "sip:" + config.username + "@" + config.server;
     account_config.regConfig.registrarUri = "sip:" + config.server;

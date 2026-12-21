@@ -32,7 +32,7 @@ class AppLog;
 // Finished calls are written to the call log, if one is configured. The app log may
 // be null; errors that end EventGamer are thrown and left to the caller to log.
 void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig &osc,
-             const std::optional<CallLogConfig> &call_log_config, AppLog *app_log,
-             bool sip_trace = false);
+             const QueueConfig &queue, const std::optional<CallLogConfig> &call_log_config,
+             AppLog *app_log, bool sip_trace = false);
 
 } // namespace eventgamer

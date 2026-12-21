@@ -127,9 +127,11 @@ on the main thread. The media-thread EOF callback only sets an atomic flag, so
 logic can safely start a new sound or hang up. An announcement that is not
 configured or cannot be played is reported the same way on the next pass, never from
 inside `playAudio()`. Replacing an announcement interrupts it without a
-notification. QueueLogic uses it to play the queue position digit by digit;
-GameLogic uses it to accept directions and start the background music after the
-game-start announcement, and to hang up after the game-over announcement.
+notification. QueueLogic uses it to play the welcome, the position digit by digit,
+and the key request; its check-ins follow a timer instead, so a call whose audio
+stalls is still dropped. GameLogic uses it to accept directions and start the
+background music after the game-start announcement, and to hang up after the
+game-over announcement.
 
 OSC uses standalone Asio for UDP and oscpack for message encoding/decoding.
 CMake prefers installed copies; on Debian use

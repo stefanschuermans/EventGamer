@@ -51,6 +51,15 @@ OSC float `1.0`. A direction in the idle start state starts a new game. Send
 the game ends, including after `/snake/stop`; use a reachable host address rather
 than the wildcard `0.0.0.0`.
 
+A waiting caller first hears the welcome and their position: the number of calls
+ahead, so 1 means "you are next". Then the queue music plays. Every
+`check_interval_seconds`, counted from joining, the music pauses for the position and
+a request to press any key, then resumes where it stopped. Any key before the next
+request answers it. After `max_missed_checks` unanswered requests in a row, the
+caller hears the goodbye and is hung up: about 80 s without a key at the defaults.
+A key between requests announces the position; when the caller moves up, the new
+position is announced too.
+
 When a caller becomes the active player, EventGamer plays the game-start
 announcement and only then forwards their directions; the first one starts the game.
 The announcement should outlast MadMapper's death animation and score screen of the

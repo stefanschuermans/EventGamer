@@ -20,17 +20,23 @@
 
 #pragma once
 
+#include "config.h"
 #include "logic.h"
 
-#include <vector>
+#include <deque>
+#include <initializer_list>
 
 namespace eventgamer {
 
 class TimeoutManager;
 
+// One waiting caller: welcome, background music, the position whenever it changes,
+// and regular check-ins that ask for a key. Too many unanswered check-ins in a row
+// end the call with a goodbye. Check-ins follow a timer, not the sounds, so a call
+// whose audio stalls, e.g. on hold, is still dropped.
 class QueueLogic final : public Logic {
   public:
-    explicit QueueLogic(TimeoutManager &timeout_manager);
+    QueueLogic(TimeoutManager &timeout_manager, const QueueConfig &config);
     ~QueueLogic() override;
     QueueLogic(const QueueLogic &) = delete;
     QueueLogic &operator=(const QueueLogic &) = delete;
@@ -38,17 +44,36 @@ class QueueLogic final : public Logic {
     void clientAttached() override;
     void clientDetaching() override;
     void audioFinished(AudioKey audio) override;
+    // Before attaching, only remembers the position for the welcome.
     void setQueuePosition(unsigned int position) override;
     void timeoutExpired() override;
 
   private:
-    void startPlayPosition();
+    // Parts of an announcement. The position becomes digits only when it is
+    // reached, so it always says the latest position.
+    enum class Step { welcome, in_queue, position, press_key, goodbye };
 
-    unsigned int timeout_cnt_;
-    unsigned int queue_position_;
-    /** part of digits of current position in queue that still need to be played
-        to SIP, store in reverse order for algo simplicity */
-    std::vector<unsigned char> play_position_reverse_;
+    // Replaces the current announcement, if any.
+    void announce(std::initializer_list<Step> steps, bool check_in);
+    void playNextStep();
+    void startGoodbye();
+
+    QueueConfig config_;
+    unsigned int position_ = 0;
+    // Steps of the current announcement still to play, after the current sound.
+    std::deque<Step> steps_;
+    // Digits of the position still to play, after the current sound.
+    std::deque<AudioKey> digits_;
+    // An announcement is playing; otherwise the background music is.
+    bool playing_ = false;
+    // The current announcement is a check-in and ends with the key request.
+    bool check_in_ = false;
+    // The current announcement has reached its position.
+    bool position_spoken_ = false;
+    // A check-in asked for a key, and none was pressed since.
+    bool request_open_ = false;
+    unsigned int missed_ = 0;
+    bool goodbye_ = false;
 };
 
 } // namespace eventgamer

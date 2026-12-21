@@ -46,6 +46,13 @@ void TimeoutManager::cancelTimeout(Logic &logic) {
     logic_timeouts_.erase(registration);
 }
 
+std::optional<TimeoutManager::TimePoint> TimeoutManager::deadline(const Logic &logic) const {
+    const auto registration = logic_timeouts_.find(const_cast<Logic *>(&logic));
+    if (registration == logic_timeouts_.end())
+        return std::nullopt;
+    return registration->second;
+}
+
 void TimeoutManager::tick() {
     const auto now = std::chrono::steady_clock::now();
     while (!timeout_logics_.empty() && timeout_logics_.begin()->first <= now) {

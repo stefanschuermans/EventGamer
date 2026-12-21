@@ -22,6 +22,7 @@
 
 #include <chrono>
 #include <map>
+#include <optional>
 #include <vector>
 
 namespace eventgamer {
@@ -32,13 +33,15 @@ class Logic;
 // remain alive until their timeout expires or is cancelled.
 class TimeoutManager {
   public:
+    using TimePoint = std::chrono::steady_clock::time_point;
+
     void registerTimeout(Logic &logic, unsigned int seconds);
     void cancelTimeout(Logic &logic);
+    // When the timeout of this logic expires, or nothing if none is registered.
+    std::optional<TimePoint> deadline(const Logic &logic) const;
     void tick();
 
   private:
-    using TimePoint = std::chrono::steady_clock::time_point;
-
     std::map<Logic *, TimePoint> logic_timeouts_;
     std::map<TimePoint, std::vector<Logic *>> timeout_logics_;
 };
