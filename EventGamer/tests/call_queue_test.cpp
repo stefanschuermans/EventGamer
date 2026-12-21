@@ -72,6 +72,7 @@ class FakeMember final : public QueueMember {
     }
     CallRecord &record() override { return call; }
     bool inQueue() const override { return !ended; }
+    bool onHold() const override { return held; }
     const std::shared_ptr<Logic> &logic() const override { return logic_; }
     void setLogic(std::shared_ptr<Logic> next) override {
         if (auto previous = logic_)
@@ -94,6 +95,7 @@ class FakeMember final : public QueueMember {
 
     CallRecord call;
     bool ended = false;
+    bool held = false;
     unsigned int hangups = 0;
 
   private:
@@ -175,6 +177,61 @@ void checkRemoteHangUp() {
     require(f.plays(b), "Player must not change");
 }
 
+void checkHold() {
+    {
+        // On hold when it is the caller's turn: dropped, next caller plays.
+        Fixture f;
+        FakeMember a, b, c;
+        f.queue.add(a);
+        f.queue.add(b);
+        f.queue.add(c);
+        b.held = true;
+        f.queue.update();
+        require(b.hangups == 0 && b.logic(), "Held caller further back must wait");
+        a.hangUp();
+        f.queue.update();
+        require(b.hangups == 1 && !b.logic(), "Held caller not dropped at its turn");
+        require(b.call.result() == CallRecord::Result::on_hold, "Wrong result for hold");
+        require(f.plays(c), "Caller behind the held one must play at once");
+    }
+    {
+        // Two held callers in a row are both skipped.
+        Fixture f;
+        FakeMember a, b, c, d;
+        f.queue.add(a);
+        f.queue.add(b);
+        f.queue.add(c);
+        f.queue.add(d);
+        b.held = true;
+        c.held = true;
+        a.hangUp();
+        f.queue.update();
+        require(b.hangups == 1 && c.hangups == 1, "Held callers not dropped");
+        require(f.plays(d), "First caller not on hold must play");
+    }
+    {
+        // A player putting the game on hold is dropped and the game stopped.
+        Fixture f;
+        FakeMember a, b;
+        f.queue.add(a);
+        f.queue.add(b);
+        a.held = true;
+        f.queue.update();
+        require(a.hangups == 1 && f.game->detaches == 1, "Held player not dropped");
+        require(a.call.result() == CallRecord::Result::on_hold, "Wrong result for held player");
+        require(f.plays(b), "Next caller must play after a held player");
+    }
+    {
+        // The only caller on hold leaves an empty queue.
+        Fixture f;
+        FakeMember a;
+        f.queue.add(a);
+        a.held = true;
+        f.queue.update();
+        require(a.hangups == 1 && f.queue.size() == 0, "Held single caller not dropped");
+    }
+}
+
 void checkRemove() {
     Fixture f;
     FakeMember a, b;
@@ -194,6 +251,7 @@ int main() {
         checkPlayerHungUpByUs();
         checkJoiningAfterHangUp();
         checkRemoteHangUp();
+        checkHold();
         checkRemove();
         std::cout << "Call queue checks passed\n";
         return 0;

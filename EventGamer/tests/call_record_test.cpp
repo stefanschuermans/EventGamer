@@ -159,6 +159,25 @@ void checkResults() {
         require(record.result() == Result::queue_timeout, "Timeout in the queue");
     }
     {
+        auto record = waiting();
+        record.onHold();
+        record.ended(t0 + 80s);
+        require(record.result() == Result::on_hold, "On hold when it was the caller's turn");
+    }
+    {
+        auto record = playing();
+        record.onHold();
+        record.ended(t0 + 75s);
+        require(record.result() == Result::on_hold, "On hold while playing");
+    }
+    {
+        auto record = playing();
+        record.gameOver(t0 + 70s);
+        record.onHold(); // during the game-over announcement
+        record.ended(t0 + 72s);
+        require(record.result() == Result::game_over, "Hold after the game");
+    }
+    {
         CallRecord record({"4502", ""}, {}, t0);
         record.turnedAway();
         require(record.result() == Result::busy, "Busy signal");

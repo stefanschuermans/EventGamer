@@ -181,6 +181,8 @@ void CallRecord::shutDown() { setCause(Cause::shutdown); }
 
 void CallRecord::failed() { setCause(Cause::error); }
 
+void CallRecord::onHold() { setCause(Cause::hold); }
+
 void CallRecord::setCause(Cause cause) {
     if (!ended_ && cause_ == Cause::caller)
         cause_ = cause;
@@ -202,6 +204,8 @@ CallRecord::Result CallRecord::result() const {
         return Result::shutdown;
     case Cause::error:
         return Result::error;
+    case Cause::hold:
+        return Result::on_hold;
     case Cause::caller:
     case Cause::timeout:
         break;

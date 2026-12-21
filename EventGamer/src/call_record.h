@@ -53,6 +53,7 @@ class CallRecord {
         start_timeout, // reached the game, pressed no direction in time
         left_queue,    // hung up while waiting
         queue_timeout, // did not answer the key press requests while waiting
+        on_hold,       // on hold when it was the player's turn, or while playing
         busy,          // turned away because all lines were in use
         shutdown,      // EventGamer was stopped
         error,         // the call failed technically
@@ -95,6 +96,7 @@ class CallRecord {
     void turnedAway();
     void shutDown();
     void failed();
+    void onHold();
 
     // The first report counts: hanging up is followed by a disconnect event.
     void ended(Clock::time_point now = Clock::now());
@@ -112,7 +114,7 @@ class CallRecord {
     std::optional<Clock::duration> playDuration() const;
 
   private:
-    enum class Cause { caller, timeout, busy, shutdown, error };
+    enum class Cause { caller, timeout, busy, shutdown, error, hold };
     using Moment = std::optional<Clock::time_point>;
 
     void setCause(Cause cause);

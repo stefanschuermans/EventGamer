@@ -23,6 +23,7 @@
 #include "logic.h"
 
 #include <algorithm>
+#include <iostream>
 #include <utility>
 
 namespace eventgamer {
@@ -57,6 +58,15 @@ void CallQueue::update() {
     members_.erase(std::remove_if(members_.begin(), members_.end(),
                                   [](const QueueMember *member) { return !member->inQueue(); }),
                    members_.end());
+
+    // A call on hold cannot play: neither the player nor the next caller.
+    while (!members_.empty() && members_.front()->onHold()) {
+        auto &member = *members_.front();
+        members_.erase(members_.begin());
+        std::cout << "Hanging up the first call in line: it is on hold" << std::endl;
+        member.record().onHold();
+        member.hangUp();
+    }
 
     if (members_.empty())
         return;

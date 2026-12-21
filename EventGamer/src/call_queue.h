@@ -36,6 +36,8 @@ class QueueMember : public Client {
   public:
     // False as soon as either side has ended the call, before the phone confirms.
     virtual bool inQueue() const = 0;
+    // The phone has put the call on hold.
+    virtual bool onHold() const = 0;
     virtual const std::shared_ptr<Logic> &logic() const = 0;
     // Detaches the current logic, if any, then attaches the new one, if any.
     virtual void setLogic(std::shared_ptr<Logic> logic) = 0;
@@ -56,8 +58,9 @@ class CallQueue {
 
     // Puts a newly accepted call at the end of the line and attaches its logic.
     void add(QueueMember &member);
-    // Drops calls that ended, lets the first caller play and tells the others
-    // their positions. Runs on every pass of the main loop.
+    // Drops calls that ended, hangs up a player or next caller on hold, lets the
+    // first caller play and tells the others their positions. Runs on every pass
+    // of the main loop.
     void update();
     // Forgets a call without touching it, e.g. before it is destroyed.
     void remove(const QueueMember &member);

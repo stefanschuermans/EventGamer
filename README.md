@@ -58,13 +58,17 @@ a request to press any key, then resumes where it stopped. Any key before the ne
 request answers it. After `max_missed_checks` unanswered requests in a row, the
 caller hears the goodbye and is hung up: about 80 s without a key at the defaults.
 A key between requests announces the position; when the caller moves up, the new
-position is announced too.
+position is announced too. A caller whose phone puts the call on hold cannot answer
+and is dropped the same way.
 
 When a caller becomes the active player, EventGamer plays the game-start
 announcement and only then forwards their directions; the first one starts the game.
 The announcement should outlast MadMapper's death animation and score screen of the
 previous game. If the player leaves a running game (hang-up, dropped call, 20 s
-without input, or shutdown), EventGamer sends `/snake/stop`. A game-over reply ends
+without input, hold, or shutdown), EventGamer sends `/snake/stop`. A call that is on
+hold when its turn comes, or that the player puts on hold, is hung up at once and
+the next caller plays. This needs a PBX that passes the hold on to EventGamer;
+otherwise the usual timeouts apply. A game-over reply ends
 the running game: EventGamer plays the game-over announcement and hangs up. Game-over
 replies that arrive while no game is running, such as duplicates or the reply to a
 previous player's stop, are ignored.

@@ -55,6 +55,7 @@ class ActiveCall final : public pj::Call, public QueueMember {
     CallRecord &record() override { return record_; }
 
     bool inQueue() const override { return !ended_ && !disconnected_; }
+    bool onHold() const override { return on_hold_; }
     const std::shared_ptr<Logic> &logic() const override { return logic_; }
     // Also stops every sound, so each logic starts in silence and never hears
     // about a sound of the previous one.
@@ -102,6 +103,7 @@ class ActiveCall final : public pj::Call, public QueueMember {
     std::optional<AudioKey> unplayed_;
     bool ended_ = false;
     bool disconnected_ = false;
+    bool on_hold_ = false;
 };
 
 } // namespace eventgamer

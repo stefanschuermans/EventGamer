@@ -239,6 +239,16 @@ void ActiveCall::onCallState(pj::OnCallStateParam &) {
 
 void ActiveCall::onCallMediaState(pj::OnCallMediaStateParam &) {
     try {
+        const auto info = getInfo();
+        bool held = false;
+        for (const auto &media : info.media) {
+            if (media.type == PJMEDIA_TYPE_AUDIO && media.status == PJSUA_CALL_MEDIA_REMOTE_HOLD)
+                held = true;
+        }
+        if (held != on_hold_) {
+            on_hold_ = held;
+            std::cout << "SIP call " << getId() << (held ? ": on hold" : ": resumed") << std::endl;
+        }
         reconnect();
     } catch (const pj::Error &error) {
         std::cerr << "Cannot play call audio: " << error.info() << std::endl;

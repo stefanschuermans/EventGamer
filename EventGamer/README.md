@@ -102,8 +102,8 @@ of the main loop instead of waiting for the phone's confirmation. The first call
 line gets the shared `GameLogic`; every other one gets its own `QueueLogic`, which
 learns its position before it is attached. On each pass `CallQueue::update()` detaches
 the logic of calls that ended, which stops a running game after a remote hang-up,
-and sends the positions. The number of calls is limited by `max_calls` in
-`build_pjsua2.sh`, see the top-level README.
+hangs up the first call while it is on hold, and sends the positions. The number of
+calls is limited by `max_calls` in `build_pjsua2.sh`, see the top-level README.
 
 DTMF events print `SIP call <id>: key 9 pressed`. RTP telephone events
 (RFC 2833/4733) log the start of each digit; intermediate duration updates and
@@ -211,6 +211,7 @@ the queue. `result` is one of:
 | `left_game`, `game_timeout` | Hung up while playing; no key for 20 s |
 | `never_started`, `start_timeout` | Became the player without starting a game: hung up; no key for 20 s |
 | `left_queue`, `queue_timeout` | Hung up while waiting; did not answer the key press requests |
+| `on_hold` | On hold when it was the caller's turn, or put on hold while playing |
 | `busy` | Turned away because all lines were in use; has no name, duration, queue, or game |
 | `shutdown`, `error` | EventGamer was stopped; the call failed technically |
 

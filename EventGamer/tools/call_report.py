@@ -38,6 +38,7 @@ RESULTS = (
     ("start_timeout", "reached the game, pressed no direction"),
     ("left_queue", "hung up while waiting"),
     ("queue_timeout", "stopped responding while waiting"),
+    ("on_hold", "on hold when it was their turn, or while playing"),
     ("busy", "busy signal, all lines in use"),
     ("shutdown", "EventGamer was stopped"),
     ("error", "technical error"),

@@ -41,6 +41,8 @@ const char *name_of(CallRecord::Result result) {
         return "left_queue";
     case CallRecord::Result::queue_timeout:
         return "queue_timeout";
+    case CallRecord::Result::on_hold:
+        return "on_hold";
     case CallRecord::Result::busy:
         return "busy";
     case CallRecord::Result::shutdown:
