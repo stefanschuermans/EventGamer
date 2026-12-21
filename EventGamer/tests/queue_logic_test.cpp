@@ -121,7 +121,7 @@ void requireTimeout(const TimeoutManager &timeouts, const Logic &logic,
 
 using Sounds = std::vector<AudioKey>;
 const auto welcome = AudioKey::queue_welcome;
-const auto in_queue = AudioKey::in_queue;
+const auto queue_position = AudioKey::queue_position;
 const auto press_key = AudioKey::queue_press_key;
 const auto goodbye = AudioKey::queue_goodbye;
 const auto digit_1 = AudioKey::digit_1;
@@ -139,7 +139,7 @@ void checkJoining(TimeoutManager &timeouts) {
     require(call.background == AudioKey::queue_music, "Queue music not started");
     requireTimeout(timeouts, *logic, before, 37s, "First check-in not timed from joining");
     finishAll(call);
-    require(call.played == Sounds{welcome, in_queue, digit_1, digit_2},
+    require(call.played == Sounds{welcome, queue_position, digit_1, digit_2},
             "Welcome must be followed by the position, digit by digit");
 
     // Leaving the queue stops the music and the check-ins.
@@ -158,7 +158,7 @@ void checkCheckIns(TimeoutManager &timeouts) {
     expire(call);
     requireTimeout(timeouts, *logic, before, 37s, "Next check-in not on the configured interval");
     finishAll(call);
-    require(call.since(mark) == Sounds{in_queue, digit_3, press_key},
+    require(call.since(mark) == Sounds{queue_position, digit_3, press_key},
             "Check-in must say the position and ask for a key");
     require(call.call.queue()->prompts == 1, "Check-in not counted");
     require(call.background == AudioKey::queue_music, "Music must continue after a check-in");
@@ -238,7 +238,7 @@ void checkKeys(TimeoutManager &timeouts) {
     auto mark = call.played.size();
     logic->keyPressed('7');
     finishAll(call);
-    require(call.since(mark) == Sounds{in_queue, digit_2}, "Key must announce the position");
+    require(call.since(mark) == Sounds{queue_position, digit_2}, "Key must announce the position");
 
     // During a check-in it only answers; the check-in goes on.
     mark = call.played.size();
@@ -246,7 +246,7 @@ void checkKeys(TimeoutManager &timeouts) {
     logic->keyPressed('7');
     logic->keyPressed('7');
     finishAll(call);
-    require(call.since(mark) == Sounds{in_queue, digit_2, press_key},
+    require(call.since(mark) == Sounds{queue_position, digit_2, press_key},
             "Key must not restart an announcement");
     expire(call);
     finishAll(call);
@@ -271,7 +271,7 @@ void checkPositions(TimeoutManager &timeouts) {
         // Moving up is announced without a key request and keeps the rhythm.
         logic->setQueuePosition(2);
         finishAll(call);
-        require(call.since(mark) == Sounds{in_queue, digit_2}, "Moving up not announced");
+        require(call.since(mark) == Sounds{queue_position, digit_2}, "Moving up not announced");
         require(timeouts.deadline(*logic) == deadline, "Moving up moved the check-in");
         call.setLogic(nullptr);
     }
@@ -281,7 +281,7 @@ void checkPositions(TimeoutManager &timeouts) {
         auto logic = join(call, timeouts, config, 4);
         logic->setQueuePosition(3);
         finishAll(call);
-        require(call.played == Sounds{welcome, in_queue, digit_3},
+        require(call.played == Sounds{welcome, queue_position, digit_3},
                 "Welcome must say the latest position once");
         call.setLogic(nullptr);
     }
@@ -292,10 +292,11 @@ void checkPositions(TimeoutManager &timeouts) {
         finishAll(call);
         const auto mark = call.played.size();
         expire(call);
-        finish(call); // in_queue -> digit 3
+        finish(call); // queue_position -> digit 3
         logic->setQueuePosition(2);
         finishAll(call);
-        require(call.since(mark) == Sounds{in_queue, digit_3, in_queue, digit_2, press_key},
+        require(call.since(mark) ==
+                    Sounds{queue_position, digit_3, queue_position, digit_2, press_key},
                 "Check-in must restart with the new position");
         call.setLogic(nullptr);
     }
@@ -305,7 +306,7 @@ void checkPositions(TimeoutManager &timeouts) {
         join(call, timeouts, config, 1);
         expire(call); // during the welcome
         finishAll(call);
-        require(call.played == Sounds{welcome, in_queue, digit_1, press_key},
+        require(call.played == Sounds{welcome, queue_position, digit_1, press_key},
                 "Check-in must replace the welcome");
         call.setLogic(nullptr);
     }

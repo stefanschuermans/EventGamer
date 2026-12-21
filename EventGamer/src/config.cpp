@@ -32,14 +32,8 @@ namespace eventgamer {
 namespace {
 
 const std::map<AudioKey, std::string_view> audio_key_names{
-    {AudioKey::in_queue, "in_queue"},
-    {AudioKey::queue_press_key, "queue_press_key"},
-    {AudioKey::game_starts, "game_starts"},
-    {AudioKey::game_over, "game_over"},
-    {AudioKey::game_music, "game_music"},
     {AudioKey::queue_welcome, "queue_welcome"},
-    {AudioKey::queue_music, "queue_music"},
-    {AudioKey::queue_goodbye, "queue_goodbye"},
+    {AudioKey::queue_position, "queue_position"},
     {AudioKey::digit_0, "digit_0"},
     {AudioKey::digit_1, "digit_1"},
     {AudioKey::digit_2, "digit_2"},
@@ -50,6 +44,12 @@ const std::map<AudioKey, std::string_view> audio_key_names{
     {AudioKey::digit_7, "digit_7"},
     {AudioKey::digit_8, "digit_8"},
     {AudioKey::digit_9, "digit_9"},
+    {AudioKey::queue_press_key, "queue_press_key"},
+    {AudioKey::queue_music, "queue_music"},
+    {AudioKey::queue_goodbye, "queue_goodbye"},
+    {AudioKey::game_starts, "game_starts"},
+    {AudioKey::game_music, "game_music"},
+    {AudioKey::game_over, "game_over"},
 };
 
 void check_keys(const toml::table &table, std::initializer_list<std::string_view> allowed,
@@ -155,6 +155,10 @@ Config load_config(const std::filesystem::path &filename) {
     check_keys(sip, {"server", "username", "password_file"}, "sip");
     for (const auto &[key, value] : audio) {
         (void)value;
+        // Renamed: tell older configs what to change.
+        if (key.str() == "in_queue") {
+            throw std::runtime_error("audio.in_queue is now called audio.queue_position");
+        }
         const auto known =
             std::any_of(audio_key_names.begin(), audio_key_names.end(),
                         [&key = key](const auto &entry) { return entry.second == key.str(); });
@@ -180,9 +184,9 @@ Config load_config(const std::filesystem::path &filename) {
     const auto base = std::filesystem::absolute(filename).parent_path();
     AudioConfig audio_config;
     for (const auto &[key, name] : audio_key_names) {
-        // Music, welcome and goodbye are optional: without them it is silent.
-        const bool optional = key == AudioKey::game_music || key == AudioKey::queue_welcome ||
-                              key == AudioKey::queue_music || key == AudioKey::queue_goodbye;
+        // Welcome, music and goodbye are optional: without them it is silent.
+        const bool optional = key == AudioKey::queue_welcome || key == AudioKey::queue_music ||
+                              key == AudioKey::queue_goodbye || key == AudioKey::game_music;
         if (optional && !audio.contains(name)) {
             continue;
         }

@@ -49,9 +49,10 @@ class QueueLogic final : public Logic {
     void timeoutExpired() override;
 
   private:
-    // Parts of an announcement. The position becomes digits only when it is
-    // reached, so it always says the latest position.
-    enum class Step { welcome, in_queue, position, press_key, goodbye };
+    // Parts of an announcement: queue_welcome, queue_position, the digits,
+    // queue_press_key, queue_goodbye. The digits are worked out only when they are
+    // reached, so they always say the latest position.
+    enum class Step { welcome, position, digits, press_key, goodbye };
 
     // Replaces the current announcement, if any.
     void announce(std::initializer_list<Step> steps, bool check_in);
@@ -68,8 +69,8 @@ class QueueLogic final : public Logic {
     bool playing_ = false;
     // The current announcement is a check-in and ends with the key request.
     bool check_in_ = false;
-    // The current announcement has reached its position.
-    bool position_spoken_ = false;
+    // The current announcement has reached its digits.
+    bool digits_spoken_ = false;
     // A check-in asked for a key, and none was pressed since.
     bool request_open_ = false;
     unsigned int missed_ = 0;

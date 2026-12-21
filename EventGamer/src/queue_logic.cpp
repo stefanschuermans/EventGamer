@@ -40,7 +40,7 @@ void QueueLogic::keyPressed(char) {
     // During an announcement the key only answers; otherwise the caller hears
     // the position.
     if (!playing_)
-        announce({Step::in_queue, Step::position}, false);
+        announce({Step::position, Step::digits}, false);
 }
 
 void QueueLogic::clientAttached() {
@@ -49,7 +49,7 @@ void QueueLogic::clientAttached() {
     missed_ = 0;
     goodbye_ = false;
     timeout_manager_.registerTimeout(*this, config_.check_interval_seconds);
-    announce({Step::welcome, Step::in_queue, Step::position}, false);
+    announce({Step::welcome, Step::position, Step::digits}, false);
     // Waits behind the welcome.
     playBackground(AudioKey::queue_music);
 }
@@ -82,16 +82,16 @@ void QueueLogic::setQueuePosition(unsigned int position) {
         return;
     std::cout << "queue update to position " << position << std::endl;
     if (!playing_) {
-        announce({Step::in_queue, Step::position}, false);
-    } else if (position_spoken_) {
+        announce({Step::position, Step::digits}, false);
+    } else if (digits_spoken_) {
         // The old number was already spoken: say the new one, and still ask for
         // a key if this is a check-in.
         if (check_in_)
-            announce({Step::in_queue, Step::position, Step::press_key}, true);
+            announce({Step::position, Step::digits, Step::press_key}, true);
         else
-            announce({Step::in_queue, Step::position}, false);
+            announce({Step::position, Step::digits}, false);
     }
-    // Otherwise the current announcement has yet to reach the position.
+    // Otherwise the current announcement has yet to reach the digits.
 }
 
 void QueueLogic::timeoutExpired() {
@@ -110,21 +110,21 @@ void QueueLogic::timeoutExpired() {
     }
     request_open_ = true;
     record().queuePromptPlayed();
-    announce({Step::in_queue, Step::position, Step::press_key}, true);
+    announce({Step::position, Step::digits, Step::press_key}, true);
 }
 
 void QueueLogic::announce(std::initializer_list<Step> steps, bool check_in) {
     steps_.assign(steps.begin(), steps.end());
     digits_.clear();
     check_in_ = check_in;
-    position_spoken_ = false;
+    digits_spoken_ = false;
     playNextStep();
 }
 
 void QueueLogic::playNextStep() {
-    if (digits_.empty() && !steps_.empty() && steps_.front() == Step::position) {
+    if (digits_.empty() && !steps_.empty() && steps_.front() == Step::digits) {
         steps_.pop_front();
-        position_spoken_ = true;
+        digits_spoken_ = true;
         // Never tell anyone they are at position 0.
         unsigned int position = std::max(position_, 1u);
         while (position != 0) {
@@ -156,8 +156,8 @@ void QueueLogic::playNextStep() {
     case Step::welcome:
         playAudio(AudioKey::queue_welcome);
         break;
-    case Step::in_queue:
-        playAudio(AudioKey::in_queue);
+    case Step::position:
+        playAudio(AudioKey::queue_position);
         break;
     case Step::press_key:
         playAudio(AudioKey::queue_press_key);
@@ -165,7 +165,7 @@ void QueueLogic::playNextStep() {
     case Step::goodbye:
         playAudio(AudioKey::queue_goodbye);
         break;
-    case Step::position:
+    case Step::digits:
         break; // handled above
     }
 }

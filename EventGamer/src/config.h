@@ -36,15 +36,11 @@ struct SipConfig {
     std::string password; // Loaded from password_file during configuration parsing.
 };
 
+// In the order a caller hears them. Optional sounds may be missing from
+// AudioConfig::paths.
 enum class AudioKey {
-    in_queue,
-    queue_press_key,
-    game_starts,
-    game_over,
-    game_music,    // optional, may be missing from AudioConfig::paths
-    queue_welcome, // optional
-    queue_music,   // optional
-    queue_goodbye, // optional
+    queue_welcome,  // optional, once when joining
+    queue_position, // "you are at position", before the digits
     digit_0,
     digit_1,
     digit_2,
@@ -55,6 +51,12 @@ enum class AudioKey {
     digit_7,
     digit_8,
     digit_9,
+    queue_press_key, // ends every check-in
+    queue_music,     // optional, while waiting
+    queue_goodbye,   // optional, before hanging up on a silent caller
+    game_starts,
+    game_music, // optional, during the game
+    game_over,
 };
 
 struct AudioConfig {

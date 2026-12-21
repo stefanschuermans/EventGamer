@@ -27,14 +27,22 @@ Start with [EventGamer/example_configs/simple.toml](EventGamer/example_configs/s
   input port. Set `bind_host` and `bind_port` for EventGamer's incoming OSC replies,
   and select `address_family` (`ipv4`, `ipv6`, or `auto`). The example uses ports
   9001 for MadMapper and 9000 for EventGamer.
-- `[audio]`: set the announcement WAV files (16-bit PCM mono). Relative paths
-  resolve from the config directory. Required: `in_queue` ("you are at position"),
-  `digit_0` to `digit_9`, `queue_press_key`, `game_starts`, and `game_over`.
-  Optional: `queue_welcome`, played once before the first position; `queue_music`,
-  background music while waiting; `queue_goodbye`, played before hanging up on a
-  caller who stopped answering; and `game_music`, which repeats from the end of the
-  game-start announcement until the game-over announcement or the end of the call.
-  Without an optional sound, that part is silent.
+- `[audio]`: set the WAV files (16-bit PCM mono). Relative paths resolve from the
+  config directory. In the order a caller hears them:
+  - `queue_welcome` (optional): played once when a caller joins.
+  - `queue_position`: "you are at position", followed by `digit_0` to `digit_9` for
+    each digit of the position. Every position announcement starts with it.
+  - `queue_press_key`: ends every check-in and asks the caller to press any key.
+  - `queue_music` (optional): background music while waiting.
+  - `queue_goodbye` (optional): played before hanging up on a caller who stopped
+    answering.
+  - `game_starts`: played when the caller's turn comes.
+  - `game_music` (optional): repeats from the end of `game_starts` until `game_over`
+    or the end of the call.
+  - `game_over`: played after MadMapper reports game over, before hanging up.
+
+  Without an optional sound, that part is silent. `queue_position` used to be called
+  `in_queue`; EventGamer refuses the old name at startup.
   Phone calls cut bass and treble, so pick music with a clear melody, mix it quieter
   than the announcements, and make its end run smoothly into its start.
 - `[queue]` (optional): `check_interval_seconds` (default 20, 10 to 600) is how often

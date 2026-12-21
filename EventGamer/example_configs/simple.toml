@@ -6,17 +6,12 @@ password_file = "sipphonetest_password.txt"
 
 [audio]
 # Relative paths are resolved against this configuration file's directory.
-in_queue = "audio/in_queue.wav"
-queue_press_key = "audio/queue_press_key.wav"
-game_starts = "audio/game_starts.wav"
-game_over = "audio/game_over.wav"
-# Optional background music, repeated from the end of game_starts until game_over.
-# game_music = "audio/game_music.wav"
-# Optional queue sounds: welcome before the first position, background music
-# while waiting, and goodbye before hanging up on a caller who stopped answering.
+# In the order a caller hears them. Without an optional sound, that part is silent.
+# Optional: played once when a caller joins, before their position.
 # queue_welcome = "audio/queue_welcome.wav"
-# queue_music = "audio/queue_music.wav"
-# queue_goodbye = "audio/queue_goodbye.wav"
+# "You are at position", before the digits of every position announcement.
+queue_position = "audio/in_queue.wav"
+# The digits of the position, e.g. 1 then 2 for position 12.
 digit_0 = "audio/digit_0.wav"
 digit_1 = "audio/digit_1.wav"
 digit_2 = "audio/digit_2.wav"
@@ -27,6 +22,18 @@ digit_6 = "audio/digit_6.wav"
 digit_7 = "audio/digit_7.wav"
 digit_8 = "audio/digit_8.wav"
 digit_9 = "audio/digit_9.wav"
+# Ends every check-in: asks the caller to press any key.
+queue_press_key = "audio/queue_press_key.wav"
+# Optional background music while waiting.
+# queue_music = "audio/queue_music.wav"
+# Optional: played before hanging up on a caller who stopped answering.
+# queue_goodbye = "audio/queue_goodbye.wav"
+# Played when the caller's turn comes; directions count once it has finished.
+game_starts = "audio/game_starts.wav"
+# Optional background music, repeated from the end of game_starts until game_over.
+# game_music = "audio/game_music.wav"
+# Played after MadMapper reports game over; then EventGamer hangs up.
+game_over = "audio/game_over.wav"
 
 [osc]
 address_family = "ipv4"

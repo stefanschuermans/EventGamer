@@ -45,8 +45,8 @@ provide a local checkout using CMake's
 `-DFETCHCONTENT_SOURCE_DIR_TOMLPLUSPLUS=/path/to/tomlplusplus` option.
 
 All settings shown in `example_configs/simple.toml` are required, except the
-commented-out ones: the optional sounds `audio.game_music`, `audio.queue_welcome`,
-`audio.queue_music`, and `audio.queue_goodbye` (silent if omitted), the `[queue]`
+commented-out ones: the optional sounds `audio.queue_welcome`, `audio.queue_music`,
+`audio.queue_goodbye`, and `audio.game_music` (silent if omitted), the `[queue]`
 and `[game]` sections (defaults apply), and the `[call_log]` section (calls are
 not logged if omitted). Unknown keys
 are rejected. `osc.address_family` accepts exactly `ipv4`, `ipv6`, or `auto`;
