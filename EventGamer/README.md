@@ -94,12 +94,16 @@ again. Connections are tracked per player and set up again whenever the call's
 audio changes, since PJSIP may replace the audio stream, e.g. on hold.
 WAV files must be supported by PJSUA2 (16-bit PCM mono).
 
-Calls are kept in a vector in acceptance order, oldest first.
-Disconnected calls are removed by the main loop without changing the order of
-remaining calls. Their logic is detached first, so a remote hang-up or dropped call
-of the active player stops a running game before the next caller takes over.
-Concurrent call capacity uses PJSUA2's default limit (normally four calls);
-increasing it will require endpoint configuration and possibly rebuilding PJPROJECT.
+`SipAccount` owns every connected call, oldest first, until the phone confirms the
+end; then it logs and destroys it. `CallQueue` decides who plays: it keeps the
+calls in line, without owning them, as `QueueMember`s. A call leaves the line as
+soon as either side ends it (`inQueue()`), so the next caller plays within one pass
+of the main loop instead of waiting for the phone's confirmation. The first call in
+line gets the shared `GameLogic`; every other one gets its own `QueueLogic`, which
+learns its position before it is attached. On each pass `CallQueue::update()` detaches
+the logic of calls that ended, which stops a running game after a remote hang-up,
+and sends the positions. The number of calls is limited by `max_calls` in
+`build_pjsua2.sh`, see the top-level README.
 
 DTMF events print `SIP call <id>: key 9 pressed`. RTP telephone events
 (RFC 2833/4733) log the start of each digit; intermediate duration updates and

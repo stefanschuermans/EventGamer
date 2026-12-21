@@ -38,8 +38,7 @@ Caller parse_caller(std::string_view address);
 
 // Collects what happens during one call for the call log. The logic reports each
 // step as it happens; the steps reached determine the result of the call. Nothing
-// changes after the end: a call we hung up stays in the queue until the phone
-// confirms, and may briefly be attached to the game again.
+// changes after the end, so a logic detaching from an ended call cannot change it.
 // Used on the main thread only.
 class CallRecord {
   public:

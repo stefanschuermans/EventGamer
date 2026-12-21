@@ -163,7 +163,7 @@ void ActiveCall::processAudioEvents() {
     } else {
         return;
     }
-    if (auto current_logic = logic) {
+    if (auto current_logic = logic_) {
         // The logic may start the next announcement or hang up here.
         current_logic->audioFinished(*finished);
     }
@@ -180,33 +180,37 @@ void ActiveCall::processAudioEvents() {
     }
 }
 
-void ActiveCall::hangUp() {
-    record_.ended();
-    setLogic(nullptr);
+void ActiveCall::end(int status_code) {
+    ended_ = true;
     if (disconnected_) {
         return;
     }
-    pj::CallOpParam response;
-    response.statusCode = PJSIP_SC_DECLINE;
-    hangup(response);
+    try {
+        pj::CallOpParam response;
+        response.statusCode = static_cast<pjsip_status_code>(status_code);
+        hangup(response);
+    } catch (const pj::Error &error) {
+        std::cerr << "Cannot end SIP call " << getId() << ": " << error.info() << std::endl;
+    }
+}
+
+void ActiveCall::hangUp() {
+    ended_ = true;
+    record_.ended();
+    setLogic(nullptr);
+    end(PJSIP_SC_DECLINE);
 }
 
 void ActiveCall::setLogic(std::shared_ptr<Logic> new_logic) {
-    if (auto previous_logic = logic) {
+    if (auto previous_logic = logic_) {
         previous_logic->clientDetach();
     }
     announcement_.reset();
     unplayed_.reset();
     background_.reset();
-    logic = std::move(new_logic);
-    if (auto current_logic = logic) {
+    logic_ = std::move(new_logic);
+    if (auto current_logic = logic_) {
         current_logic->clientAttach(*this);
-    }
-}
-
-void ActiveCall::setQueuePosition(unsigned int position) {
-    if (auto current_logic = logic) {
-        current_logic->setQueuePosition(position);
     }
 }
 
@@ -240,13 +244,7 @@ void ActiveCall::onCallMediaState(pj::OnCallMediaStateParam &) {
         std::cerr << "Cannot play call audio: " << error.info() << std::endl;
         // A caller without working audio cannot take part.
         record_.failed();
-        try {
-            pj::CallOpParam response;
-            response.statusCode = PJSIP_SC_INTERNAL_SERVER_ERROR;
-            hangup(response);
-        } catch (const pj::Error &hangup_error) {
-            std::cerr << "Cannot end call: " << hangup_error.info() << std::endl;
-        }
+        end(PJSIP_SC_INTERNAL_SERVER_ERROR);
     }
 }
 
@@ -254,7 +252,7 @@ void ActiveCall::onDtmfEvent(pj::OnDtmfEventParam &parameter) {
     if (!(parameter.flags & PJMEDIA_STREAM_DTMF_IS_UPDATE)) {
         std::cout << "SIP call " << getId() << ": key " << parameter.digit << " pressed"
                   << std::endl;
-        if (auto current_logic = logic; current_logic && !parameter.digit.empty()) {
+        if (auto current_logic = logic_; current_logic && !parameter.digit.empty()) {
             current_logic->keyPressed(parameter.digit.front());
         }
     }

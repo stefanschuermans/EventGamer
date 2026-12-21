@@ -91,7 +91,7 @@ add_executable(EventGamer
     src/main.cpp src/config.cpp src/config.h
     src/sip.cpp src/sip.h src/shutdown.cpp src/shutdown.h
     src/registration_retry.cpp src/registration_retry.h
-    src/call.cpp src/call.h
+    src/call.cpp src/call.h src/call_queue.cpp src/call_queue.h
     src/call_log.cpp src/call_log.h src/call_record.cpp src/call_record.h
     src/app_log.cpp src/app_log.h src/log_file.cpp src/log_file.h
     src/mapper_watch.cpp src/mapper_watch.h
@@ -137,6 +137,11 @@ if(BUILD_TESTING)
     target_include_directories(queue_logic_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_features(queue_logic_test PRIVATE cxx_std_17)
     add_test(NAME queue_logic COMMAND queue_logic_test)
+    add_executable(call_queue_test tests/call_queue_test.cpp
+        src/call_queue.cpp src/timeout_manager.cpp src/logic.cpp src/call_record.cpp)
+    target_include_directories(call_queue_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_features(call_queue_test PRIVATE cxx_std_17)
+    add_test(NAME call_queue COMMAND call_queue_test)
     add_executable(call_record_test tests/call_record_test.cpp src/call_record.cpp)
     target_include_directories(call_record_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_features(call_record_test PRIVATE cxx_std_17)

@@ -20,8 +20,8 @@
 
 #pragma once
 
+#include "call_queue.h"
 #include "call_record.h"
-#include "client.h"
 #include "logic.h"
 
 #include <pjsua2.hpp>
@@ -32,27 +32,34 @@
 
 namespace eventgamer {
 
-class ActiveCall final : public pj::Call, public Client {
+class ActiveCall final : public pj::Call, public QueueMember {
   public:
     ActiveCall(pj::Account &account, int call_id, const AudioConfig &audio);
 
     // Reads the caller from the incoming call and starts its record.
     void startRecord();
 
-    std::shared_ptr<Logic> logic;
-
     void accept();
-    // Also stops every sound, so each logic starts in silence and never hears
-    // about a sound of the previous one.
-    void setLogic(std::shared_ptr<Logic> new_logic);
-    void setQueuePosition(unsigned int position);
+    // Ends the call with this SIP status unless it has already ended. It leaves
+    // the queue at once; the logic stays attached until the queue detaches it.
+    void end(int status_code);
+    void processAudioEvents();
+    // The call is over on the SIP side and can be destroyed.
+    bool finished() const { return disconnected_; }
+
     void playAudio(AudioKey audio) override;
     void playBackground(AudioKey audio) override;
     void stopBackground() override;
+    // Ends the call from EventGamer's side: detaches the logic, then hangs up.
     void hangUp() override;
     CallRecord &record() override { return record_; }
-    void processAudioEvents();
-    bool finished() const { return disconnected_; }
+
+    bool inQueue() const override { return !ended_ && !disconnected_; }
+    const std::shared_ptr<Logic> &logic() const override { return logic_; }
+    // Also stops every sound, so each logic starts in silence and never hears
+    // about a sound of the previous one.
+    void setLogic(std::shared_ptr<Logic> new_logic) override;
+
     void onCallState(pj::OnCallStateParam &parameter) override;
     void onCallMediaState(pj::OnCallMediaStateParam &parameter) override;
     void onDtmfEvent(pj::OnDtmfEventParam &parameter) override;
@@ -88,10 +95,12 @@ class ActiveCall final : public pj::Call, public Client {
 
     AudioConfig audio_config_;
     CallRecord record_;
+    std::shared_ptr<Logic> logic_;
     std::unique_ptr<SoundPlayer> announcement_;
     std::unique_ptr<SoundPlayer> background_;
     // An announcement that could not be played; reported as finished on the next pass.
     std::optional<AudioKey> unplayed_;
+    bool ended_ = false;
     bool disconnected_ = false;
 };
 

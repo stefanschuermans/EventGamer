@@ -50,10 +50,15 @@ class SipAccount final : public pj::Account {
     SipAccount(const AudioConfig &audio, const QueueConfig &queue,
                std::shared_ptr<GameLogic> game_logic, TimeoutManager &timeout_manager,
                CallLog *call_log, AppLog *app_log)
-        : audio_config_(audio), queue_config_(queue), game_logic_(std::move(game_logic)),
-          timeout_manager_(timeout_manager), call_log_(call_log), app_log_(app_log) {}
+        : audio_config_(audio),
+          queue_(std::move(game_logic),
+                 [&timeout_manager, queue]() {
+                     return std::make_shared<QueueLogic>(timeout_manager, queue);
+                 }),
+          call_log_(call_log), app_log_(app_log) {}
 
     ~SipAccount() override {
+        queue_.clear();
         // Detach logic while the OSC transport is still alive so the current
         // game receives its stop message, including during exception unwinding.
         for (const auto &call : calls_) {
@@ -72,14 +77,16 @@ class SipAccount final : public pj::Account {
         shutdown();
     }
 
-    void remove_finished_calls() {
-        const auto previous_size = calls_.size();
-        // Calls the remote side ended (hang-up, dropped call) still have their
-        // logic attached. Detach it before the next caller is promoted, so a
-        // running game receives its stop message and no logic keeps a pointer
-        // to a removed call. Calls we hung up ourselves already have no logic.
+    // Runs on every pass of the main loop. The queue drops a call as soon as it
+    // ends and lets the next caller play; the call itself stays until the phone
+    // confirms the end, and is then logged and destroyed.
+    void update_calls() {
+        queue_.update();
         for (const auto &call : calls_) {
             if (call->finished()) {
+                // Already out of the queue, which detached its logic; this only
+                // makes sure no pointer to a removed call remains.
+                queue_.remove(*call);
                 try {
                     call->setLogic(nullptr);
                 } catch (const std::exception &error) {
@@ -91,9 +98,6 @@ class SipAccount final : public pj::Account {
         calls_.erase(std::remove_if(calls_.begin(), calls_.end(),
                                     [](const auto &call) { return call->finished(); }),
                      calls_.end());
-        if (calls_.size() != previous_size) {
-            update_queue_positions();
-        }
     }
 
     void onIncomingCall(pj::OnIncomingCallParam &parameter) override {
@@ -101,13 +105,11 @@ class SipAccount final : public pj::Account {
         try {
             auto call = std::make_unique<ActiveCall>(*this, parameter.callId, audio_config_);
             call->startRecord();
-            call->record().queued(static_cast<unsigned int>(calls_.size()));
-            call->setLogic(std::make_shared<QueueLogic>(timeout_manager_, queue_config_));
             auto &active = *call;
-            // Incoming callbacks and answers run serially on main. Append before
+            // Incoming callbacks and answers run serially on main. Queue before
             // answer(), which may itself invoke call callbacks synchronously.
             calls_.push_back(std::move(call));
-            update_queue_positions();
+            queue_.add(active);
             active.accept();
         } catch (const pj::Error &error) {
             std::cerr << "Cannot accept incoming call: " << error.info() << std::endl;
@@ -181,39 +183,23 @@ class SipAccount final : public pj::Account {
             call_log_->write(call.record());
     }
 
-    void update_queue_positions() {
-        if (!calls_.empty() && calls_.front()->logic != game_logic_) {
-            calls_.front()->setLogic(game_logic_);
-        }
-        for (std::size_t index = 0; index < calls_.size(); ++index) {
-            calls_[index]->setQueuePosition(static_cast<unsigned int>(index));
-        }
-    }
-
     void end_failed_call(int call_id) {
         for (const auto &call : calls_) {
             if (call->getId() == call_id && !call->finished()) {
                 call->record().failed();
-                try {
-                    pj::CallOpParam response;
-                    response.statusCode = PJSIP_SC_INTERNAL_SERVER_ERROR;
-                    call->hangup(response);
-                } catch (const pj::Error &error) {
-                    std::cerr << "Cannot end failed call: " << error.info() << std::endl;
-                }
+                call->end(PJSIP_SC_INTERNAL_SERVER_ERROR);
                 break;
             }
         }
     }
 
     AudioConfig audio_config_;
-    QueueConfig queue_config_;
-    std::shared_ptr<GameLogic> game_logic_;
-    TimeoutManager &timeout_manager_;
+    CallQueue queue_;
     CallLog *call_log_;
     AppLog *app_log_;
     RegistrationRetry registration_retry_;
-    // Oldest accepted call first; erase preserves the order of remaining calls.
+    // Every connected call, oldest first, including calls that already left the
+    // queue: PJSIP needs each call object until the phone confirms the end.
     std::vector<std::unique_ptr<ActiveCall>> calls_;
 };
 
@@ -360,7 +346,7 @@ void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig 
         game_protocol.poll();
         timeout_manager.tick();
         account.retry_registration_if_due();
-        account.remove_finished_calls();
+        account.update_calls();
         account.process_audio_events();
         if (const auto change = mapper_watch.poll())
             report_mapper_change(*change, app_log);
