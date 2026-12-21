@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include "call_record.h"
 #include "client.h"
 #include "logic.h"
 
@@ -34,6 +35,9 @@ class ActiveCall final : public pj::Call, public Client {
   public:
     ActiveCall(pj::Account &account, int call_id, const AudioConfig &audio);
 
+    // Reads the caller from the incoming call and starts its record.
+    void startRecord();
+
     std::shared_ptr<Logic> logic;
 
     void accept();
@@ -42,6 +46,7 @@ class ActiveCall final : public pj::Call, public Client {
     void playAudio(AudioKey audio) override;
     void playAudioLoop(AudioKey audio) override;
     void hangUp() override;
+    CallRecord &record() override { return record_; }
     void processAudioEvents();
     bool finished() const { return disconnected_; }
     void onCallState(pj::OnCallStateParam &parameter) override;
@@ -67,6 +72,7 @@ class ActiveCall final : public pj::Call, public Client {
     void startPlayer(AudioKey audio, bool loop);
 
     AudioConfig audio_config_;
+    CallRecord record_;
     std::unique_ptr<SoundPlayer> player_;
     bool disconnected_ = false;
 };

@@ -130,7 +130,7 @@ std::string read_password(const std::filesystem::path &base, const toml::table &
 
 Config load_config(const std::filesystem::path &filename) {
     const auto root = toml::parse_file(filename.u8string());
-    check_keys(root, {"sip", "audio", "osc"}, "");
+    check_keys(root, {"sip", "audio", "osc", "call_log"}, "");
     const auto &sip = require_section(root, "sip");
     const auto &audio = require_section(root, "audio");
     const auto &osc = require_section(root, "osc");
@@ -171,11 +171,22 @@ Config load_config(const std::filesystem::path &filename) {
                                    (path.is_absolute() ? path : base / path).lexically_normal());
     }
 
+    std::optional<CallLogConfig> call_log_config;
+    if (root.contains("call_log")) {
+        const auto &call_log = require_section(root, "call_log");
+        check_keys(call_log, {"directory"}, "call_log");
+        const auto path =
+            std::filesystem::u8path(require_string(call_log, "call_log", "directory"));
+        call_log_config =
+            CallLogConfig{(path.is_absolute() ? path : base / path).lexically_normal()};
+    }
+
     return {{require_string(sip, "sip", "server"), require_string(sip, "sip", "username"),
              read_password(base, sip)},
             audio_config,
             {family, require_string(osc, "osc", "bind_host"), require_port(osc, "bind_port"),
-             require_string(osc, "osc", "remote_host"), require_port(osc, "remote_port")}};
+             require_string(osc, "osc", "remote_host"), require_port(osc, "remote_port")},
+            call_log_config};
 }
 
 } // namespace eventgamer

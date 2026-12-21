@@ -33,6 +33,8 @@ Start with [EventGamer/example_configs/simple.toml](EventGamer/example_configs/s
   game-start announcement until the game-over announcement or the end of the call.
   Phone calls cut bass and treble, so pick music with a clear melody, mix it quieter
   than the announcements, and make its end run smoothly into its start.
+- `[call_log]` (optional): set `directory` to record every call, including the
+  caller's number and name, and what happens to EventGamer itself. See [Logs](#logs).
 
 Configure the MadMapper Snake implementation to accept `/snake/up`,
 `/snake/left`, `/snake/right`, `/snake/down`, and `/snake/stop`, each carrying an
@@ -50,6 +52,11 @@ the running game: EventGamer plays the game-over announcement and hangs up. Game
 replies that arrive while no game is running, such as duplicates or the reply to a
 previous player's stop, are ignored.
 
+Up to 20 callers can be connected at once: one player and 19 in the queue. Further
+callers hear a busy signal. The limit is `max_calls` in `build_pjsua2.sh`. If you built
+PJSUA2 before this limit was raised from 4, rerun the script once and then rebuild
+EventGamer; it prints the limit it runs with at startup.
+
 Build and run from the repository root:
 
 ```sh
@@ -58,6 +65,28 @@ cmake -S EventGamer -B EventGamer/build -G Ninja
 cmake --build EventGamer/build
 ./EventGamer/build/EventGamer EventGamer/example_configs/simple.toml
 ```
+
+## Logs
+
+With a `[call_log]` section, EventGamer writes one line of JSON per finished call:
+who called, how long they waited and played, which keys they pressed, and how the call
+ended. There is one file per day, such as `EventGamer/logs/calls-2026-12-27.jsonl`.
+A call belongs to the day it arrived on; restarting continues the same file.
+
+A second daily file, such as `app-2026-12-27.jsonl`, explains quiet times: when
+EventGamer was started, stopped, or crashed, when calls could not reach it, and when
+MadMapper stopped responding. Use a separate directory for each running EventGamer.
+[EventGamer/README.md](EventGamer/README.md#call-log-format) explains every field.
+
+Print statistics with Python 3.7 or newer, also while EventGamer is running:
+
+```sh
+EventGamer/tools/call_report.py EventGamer/logs
+EventGamer/tools/call_report.py EventGamer/logs --since "2026-12-27 18:00" --until "2026-12-28 04:00"
+```
+
+The logs contain phone numbers. `EventGamer/logs/` is gitignored; if you choose another
+directory, keep it out of version control too. Old files are never deleted.
 
 See [EventGamer/README.md](EventGamer/README.md) for dependencies and build details,
 and [MockMapper/README.md](MockMapper/README.md) for the OSC test receiver.

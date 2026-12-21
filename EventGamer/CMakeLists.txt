@@ -47,8 +47,14 @@ else()
     if(EXISTS "${PJPROJECT_ROOT}/lib/pkgconfig/libpjproject.pc")
         list(PREPEND CMAKE_PREFIX_PATH "${PJPROJECT_ROOT}")
         message(STATUS "Using local PJPROJECT prefix: ${PJPROJECT_ROOT}")
+        # Rebuilding PJPROJECT can rename its libraries, which contain the OS version:
+        # configure again when that happens.
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+            "${PJPROJECT_ROOT}/lib/pkgconfig/libpjproject.pc")
     endif()
     find_package(PkgConfig REQUIRED)
+    # pkg_check_modules() otherwise keeps the library names of the first run forever.
+    unset(__pkg_config_checked_PJPROJECT CACHE)
     pkg_check_modules(PJPROJECT REQUIRED libpjproject)
     target_include_directories(eventgamer_pjproject INTERFACE ${PJPROJECT_INCLUDE_DIRS})
     target_compile_options(eventgamer_pjproject INTERFACE ${PJPROJECT_CFLAGS_OTHER})
@@ -71,24 +77,40 @@ set_target_properties(eventgamer_osc PROPERTIES CXX_EXTENSIONS OFF)
 target_include_directories(eventgamer_osc PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(eventgamer_osc PRIVATE eventgamer_asio eventgamer_oscpack)
 
+add_custom_target(eventgamer_version
+    COMMAND "${CMAKE_COMMAND}" -DVERSION=${PROJECT_VERSION}
+        "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+        "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/generated/version.h"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/WriteVersion.cmake"
+    BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/generated/version.h"
+    COMMENT "Checking version"
+    VERBATIM
+)
+
 add_executable(EventGamer
     src/main.cpp src/config.cpp src/config.h
     src/sip.cpp src/sip.h src/shutdown.cpp src/shutdown.h
     src/registration_retry.cpp src/registration_retry.h
     src/call.cpp src/call.h
+    src/call_log.cpp src/call_log.h src/call_record.cpp src/call_record.h
+    src/app_log.cpp src/app_log.h src/log_file.cpp src/log_file.h
+    src/mapper_watch.cpp src/mapper_watch.h
     src/client.h src/logic.cpp src/logic.h
     src/timeout_manager.cpp src/timeout_manager.h
     src/queue_logic.cpp src/queue_logic.h
     src/game_logic.cpp src/game_logic.h
 )
 target_compile_features(EventGamer PRIVATE cxx_std_17)
+add_dependencies(EventGamer eventgamer_version)
+target_include_directories(EventGamer PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set_target_properties(EventGamer PROPERTIES CXX_EXTENSIONS OFF)
 target_link_libraries(EventGamer PRIVATE tomlplusplus::tomlplusplus eventgamer_pjproject
     eventgamer_osc)
 
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(timeout_manager_test tests/timeout_manager_test.cpp src/timeout_manager.cpp src/logic.cpp)
+    add_executable(timeout_manager_test tests/timeout_manager_test.cpp
+        src/timeout_manager.cpp src/logic.cpp src/call_record.cpp)
     target_include_directories(timeout_manager_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_features(timeout_manager_test PRIVATE cxx_std_17)
     add_test(NAME timeout_manager COMMAND timeout_manager_test)
@@ -105,10 +127,34 @@ if(BUILD_TESTING)
     set_tests_properties(osc_protocol_ipv6 PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(osc_protocol_ipv4 osc_protocol_ipv6 osc_protocol_auto PROPERTIES TIMEOUT 10)
     add_executable(game_logic_test tests/game_logic_test.cpp
-        src/game_logic.cpp src/timeout_manager.cpp src/logic.cpp)
+        src/game_logic.cpp src/timeout_manager.cpp src/logic.cpp src/call_record.cpp
+        src/mapper_watch.cpp)
     target_link_libraries(game_logic_test PRIVATE eventgamer_osc eventgamer_asio eventgamer_oscpack)
     add_test(NAME game_logic COMMAND game_logic_test)
     set_tests_properties(game_logic PROPERTIES TIMEOUT 10)
+    add_executable(call_record_test tests/call_record_test.cpp src/call_record.cpp)
+    target_include_directories(call_record_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_features(call_record_test PRIVATE cxx_std_17)
+    add_test(NAME call_record COMMAND call_record_test)
+    add_executable(call_log_test tests/call_log_test.cpp
+        src/call_log.cpp src/call_record.cpp src/log_file.cpp)
+    target_include_directories(call_log_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_features(call_log_test PRIVATE cxx_std_17)
+    add_test(NAME call_log COMMAND call_log_test)
+    add_executable(app_log_test tests/app_log_test.cpp src/app_log.cpp src/log_file.cpp)
+    target_include_directories(app_log_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_features(app_log_test PRIVATE cxx_std_17)
+    add_test(NAME app_log COMMAND app_log_test)
+    add_executable(mapper_watch_test tests/mapper_watch_test.cpp src/mapper_watch.cpp)
+    target_include_directories(mapper_watch_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_features(mapper_watch_test PRIVATE cxx_std_17)
+    add_test(NAME mapper_watch COMMAND mapper_watch_test)
+    # The report script needs Python only at run time, so its test is optional too.
+    find_package(Python3 3.7 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME call_report COMMAND Python3::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/call_report_test.py")
+    endif()
 endif()
 if(MSVC)
     target_compile_options(EventGamer PRIVATE /W4 /permissive- /utf-8)

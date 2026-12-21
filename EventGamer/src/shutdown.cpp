@@ -102,4 +102,28 @@ bool shutdown_requested() {
 #endif
 }
 
+std::string shutdown_reason() {
+#ifdef _WIN32
+    if (InterlockedCompareExchange(&console_shutdown, 0, 0) != 0)
+        return "console";
+#endif
+    const int signal = signal_received;
+    switch (signal) {
+    case 0:
+        return {};
+    case SIGINT:
+        return "SIGINT";
+    case SIGTERM:
+        return "SIGTERM";
+#ifndef _WIN32
+    case SIGPIPE:
+        return "SIGPIPE";
+    case SIGQUIT:
+        return "SIGQUIT";
+#endif
+    default:
+        return "signal " + std::to_string(signal);
+    }
+}
+
 } // namespace eventgamer

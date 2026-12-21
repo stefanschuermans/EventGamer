@@ -27,12 +27,13 @@
 namespace eventgamer {
 
 class GameProtocol;
+class MapperWatch;
 class TimeoutManager;
 struct OSCMessage;
 
 class GameLogic final : public Logic {
   public:
-    GameLogic(GameProtocol &protocol, TimeoutManager &timeout_manager);
+    GameLogic(GameProtocol &protocol, TimeoutManager &timeout_manager, MapperWatch &mapper_watch);
     ~GameLogic() override;
     GameLogic(const GameLogic &) = delete;
     GameLogic &operator=(const GameLogic &) = delete;
@@ -66,6 +67,7 @@ class GameLogic final : public Logic {
     void sendStop();
 
     GameProtocol &protocol_;
+    MapperWatch &mapper_watch_;
 
     State state_;
 };

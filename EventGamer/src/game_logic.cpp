@@ -20,6 +20,7 @@
 
 #include "game_logic.h"
 #include "game_protocol.h"
+#include "mapper_watch.h"
 #include "timeout_manager.h"
 
 #include <exception>
@@ -32,8 +33,10 @@ namespace eventgamer {
 // time out the game after not input for some time
 static const unsigned int no_input_timeout_seconds = 20;
 
-GameLogic::GameLogic(GameProtocol &protocol, TimeoutManager &timeout_manager)
-    : Logic(timeout_manager), protocol_(protocol), state_(State::no_player) {
+GameLogic::GameLogic(GameProtocol &protocol, TimeoutManager &timeout_manager,
+                     MapperWatch &mapper_watch)
+    : Logic(timeout_manager), protocol_(protocol), mapper_watch_(mapper_watch),
+      state_(State::no_player) {
     protocol_.setHandler([this](const OSCMessage &message) { messageReceived(message); });
 }
 
@@ -47,6 +50,7 @@ void GameLogic::messageReceived(const OSCMessage &message) {
     dumpMessage(message, std::cout);
     std::cout << std::endl;
     if (message.address == "/snake_reply/game_over") {
+        mapper_watch_.replyReceived();
         onGameOver();
     }
 }
@@ -54,35 +58,44 @@ void GameLogic::messageReceived(const OSCMessage &message) {
 void GameLogic::keyPressed(char key) {
     std::cout << "game key " << (key <= ' ' ? '?' : key) << std::endl;
     timeout_manager_.registerTimeout(*this, no_input_timeout_seconds);
-    if (key != '2' && key != '4' && key != '6' && key != '8')
+    if (key != '2' && key != '4' && key != '6' && key != '8') {
+        record().otherKeyPressed();
         return;
+    }
     switch (state_) {
     case State::ready:
         // MadMapper starts a new game on the first direction.
         std::cout << "game started by first direction" << std::endl;
         state_ = State::running;
+        record().gameStarted();
         break;
     case State::running:
         break;
     case State::intro:
         std::cout << "game key ignored: announcement still playing" << std::endl;
+        record().directionIgnored();
         return;
     case State::over:
     case State::no_player:
         std::cout << "game key ignored: no running game" << std::endl;
+        record().directionIgnored();
         return;
     }
     switch (key) {
     case '2':
+        record().directionSent(CallRecord::Direction::up);
         sendUp();
         break;
     case '4':
+        record().directionSent(CallRecord::Direction::left);
         sendLeft();
         break;
     case '6':
+        record().directionSent(CallRecord::Direction::right);
         sendRight();
         break;
     case '8':
+        record().directionSent(CallRecord::Direction::down);
         sendDown();
         break;
     }
@@ -91,6 +104,7 @@ void GameLogic::keyPressed(char key) {
 void GameLogic::clientAttached() {
     state_ = State::intro;
     std::cout << "game client joining" << std::endl;
+    record().becamePlayer();
     timeout_manager_.registerTimeout(*this, no_input_timeout_seconds);
     // No restart: the game starts with the player's first direction, which also
     // gives MadMapper time to finish a previous game's death and score screens.
@@ -112,6 +126,7 @@ void GameLogic::audioFinished(AudioKey audio) {
     if (state_ == State::intro && audio == AudioKey::game_starts) {
         std::cout << "game ready, waiting for first direction" << std::endl;
         state_ = State::ready;
+        record().gameReady();
         // Loops until the game-over announcement replaces it or the call ends.
         playAudioLoop(AudioKey::game_music);
     } else if (state_ == State::over && audio == AudioKey::game_over) {
@@ -123,6 +138,7 @@ void GameLogic::setQueuePosition(unsigned int) {}
 
 void GameLogic::timeoutExpired() {
     std::cout << "game timeout" << std::endl;
+    record().timedOut();
     hangUp();
 }
 
@@ -155,6 +171,7 @@ void GameLogic::onGameOver() {
     }
     std::cout << "game over" << std::endl;
     state_ = State::over;
+    record().gameOver();
     playAudio(AudioKey::game_over);
 }
 
@@ -180,6 +197,9 @@ void GameLogic::sendLeft() { sendMessage({"/snake/left", {1.0f}}); }
 
 void GameLogic::sendRight() { sendMessage({"/snake/right", {1.0f}}); }
 
-void GameLogic::sendStop() { sendMessage({"/snake/stop", {1.0f}}); }
+void GameLogic::sendStop() {
+    sendMessage({"/snake/stop", {1.0f}});
+    mapper_watch_.stopSent();
+}
 
 } // namespace eventgamer

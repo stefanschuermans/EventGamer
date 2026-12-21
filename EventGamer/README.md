@@ -23,7 +23,9 @@ Sources and build products also live under the gitignored `.deps/` directory.
 It requires Git, GNU Make, pkg-config, and C/C++ compilers; on Debian install
 these with `sudo apt install build-essential git pkg-config`. No sudo is used
 by the script. Set `JOBS=4` to limit build parallelism. Rerunning the script
-reuses the existing checkout and rebuilds/installs it. Video and physical sound
+reuses the existing checkout and rebuilds/installs it. The script also sets the number
+of simultaneous calls, `max_calls`, which is compiled into PJPROJECT; other PJPROJECT
+builds usually allow only 4 unless `PJSUA_MAX_CALLS` is raised. Video and physical sound
 device support are disabled; audio files can still be played into calls.
 
 CMake automatically prefers this local installation and uses its pkg-config
@@ -43,7 +45,8 @@ provide a local checkout using CMake's
 `-DFETCHCONTENT_SOURCE_DIR_TOMLPLUSPLUS=/path/to/tomlplusplus` option.
 
 All settings shown in `example_configs/simple.toml` are required, except the
-commented-out `audio.game_music` (background music, silent if omitted). Unknown keys
+commented-out `audio.game_music` (background music, silent if omitted) and
+`[call_log]` section (calls are not logged if omitted). Unknown keys
 are rejected. `osc.address_family` accepts exactly `ipv4`, `ipv6`, or `auto`;
 both ports must be integers from 1 to 65535. Audio paths are resolved relative
 to the configuration file. Every audio file is opened once at startup, so a
@@ -158,7 +161,80 @@ forwarded direction until a game-over reply or the player leaving; `/snake/stop`
 sent only for a running game, and game-over replies outside a running game are ignored.
 GameLogic logs failed sends and continues, so a network error cannot end EventGamer.
 
-Run the OSC loopback tests with:
+## Call log format
+
+`call_log.directory` is resolved relative to the configuration file and created if
+needed. If today's file cannot be written at startup, EventGamer stops; later write
+errors only print a warning. Each finished call appends one line to
+`calls-YYYY-MM-DD.jsonl`, named after the local date the call arrived on (wrapped here):
+
+```json
+{"start": "2026-12-27T21:14:03.120+01:00", "caller": "4502", "name": "Alice",
+ "result": "game_over", "call_s": 218.083,
+ "queue": {"position": 3, "wait_s": 142.397, "keys": 2, "prompts": 1},
+ "game": {"first_key_s": 2.104, "play_s": 66.533,
+          "up": 14, "down": 11, "left": 19, "right": 17, "other": 1, "ignored": 4}}
+```
+
+| Field | Meaning |
+|---|---|
+| `start`, `call_s` | Arrival of the call in local time; length of the call in seconds |
+| `caller`, `name` | Number and display name sent by the PBX; the name may be empty |
+| `queue.position` | Calls ahead when joining, including the player; 0 = straight to the game |
+| `queue.wait_s` | Seconds until becoming the player, or until leaving the queue |
+| `queue.keys`, `queue.prompts` | Keys pressed while waiting; key press requests played |
+| `game.first_key_s` | Seconds from the end of the start announcement to the first direction |
+| `game.play_s` | Seconds from the first direction to game over, or to leaving |
+| `game.up`, `down`, `left`, `right` | Directions forwarded to the game |
+| `game.other` | Keys without a function |
+| `game.ignored` | Directions pressed during the start or game-over announcement |
+
+Parts the caller did not reach are left out, such as `game` for a caller who gave up in
+the queue. `result` is one of:
+
+| `result` | Meaning |
+|---|---|
+| `game_over` | Played to the end |
+| `left_game`, `game_timeout` | Hung up while playing; no key for 20 s |
+| `never_started`, `start_timeout` | Became the player without starting a game: hung up; no key for 20 s |
+| `left_queue`, `queue_timeout` | Hung up while waiting; did not answer the key press requests |
+| `busy` | Turned away because all lines were in use; has no name, duration, queue, or game |
+| `shutdown`, `error` | EventGamer was stopped; the call failed technically |
+
+Calls still connected during a normal shutdown are logged. After a crash they are lost.
+`ActiveCall` owns a `CallRecord`; `QueueLogic` and `GameLogic` report each step to it
+through `Logic::record()`, and `CallLog` writes it once the call has ended.
+
+## App log format
+
+`app-YYYY-MM-DD.jsonl` in the same directory has one line per event, named after the
+local date of the event:
+
+```json
+{"time": "2026-12-27T21:00:00.000+01:00", "event": "start", "version": "0.1.0 (a6d8a88)", "config": "epvpn-snake.toml", "max_calls": 20}
+{"time": "2026-12-27T22:10:00.000+01:00", "event": "sip_offline", "code": 503, "reason": "Service Unavailable"}
+```
+
+| `event` | Meaning and further fields |
+|---|---|
+| `start` | Ready for calls: `version` with the Git commit, `config` file, `max_calls` |
+| `stop` | `reason` is the signal, such as `SIGINT` for Ctrl+C, or `error` with an `error` message |
+| `start_failed` | Ended before it was ready, with the `error`; errors in the config file are only printed |
+| `crash` | Found at the next start: the previous run did not stop normally. `last_alive` is up to a minute before the crash |
+| `sip_online`, `sip_offline` | Registered, so calls can arrive; or not, with SIP `code` and `reason` |
+| `madmapper_silent`, `madmapper_responding` | No game-over reply within 5 s of `/snake/stop`; a reply arrived again |
+
+A version ending in `-dirty` was built with uncommitted changes. Connection states are
+logged only when they change. A lost SIP connection is noticed at the next registration
+refresh, so up to five minutes late. MadMapper is only checked when a player leaves a
+running game.
+
+A crash cannot log itself, so EventGamer writes the time to `running.txt` once a minute
+and deletes the file on a normal stop. If it still exists at the next start, the previous
+run crashed, was killed, or lost power. For the cause, see the console output or, on
+macOS, the crash reports in `~/Library/Logs/DiagnosticReports`.
+
+Run the tests with:
 
 ```sh
 ctest --test-dir EventGamer/build --output-on-failure

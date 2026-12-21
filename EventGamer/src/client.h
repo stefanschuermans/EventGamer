@@ -24,6 +24,8 @@
 
 namespace eventgamer {
 
+class CallRecord;
+
 class Client {
   public:
     virtual ~Client() = default;
@@ -35,6 +37,8 @@ class Client {
     // Repeats until replaced or the call ends; never reported as finished.
     virtual void playAudioLoop(AudioKey audio) = 0;
     virtual void hangUp() = 0;
+    // Collects what happens during this call for the call log.
+    virtual CallRecord &record() = 0;
 };
 
 } // namespace eventgamer

@@ -38,6 +38,7 @@ QueueLogic::QueueLogic(TimeoutManager &timeout_manager)
 QueueLogic::~QueueLogic() { timeout_manager_.cancelTimeout(*this); }
 
 void QueueLogic::keyPressed(char) {
+    record().queueKeyPressed();
     timeout_cnt_ = 0;
     startPlayPosition();
 }
@@ -90,12 +91,14 @@ void QueueLogic::timeoutExpired() {
         timeout_cnt_++;
     else {
         std::cout << "queue " << queue_position_ << " timeout" << std::endl;
+        record().timedOut();
         // Hanging up detaches this logic from the call, which usually destroys
         // it: return without touching any member afterwards.
         hangUp();
         return;
     }
     play_position_reverse_.clear(); // don't play position after "press key"
+    record().queuePromptPlayed();
     playAudio(AudioKey::queue_press_key);
 }
 

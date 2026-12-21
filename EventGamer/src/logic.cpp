@@ -51,4 +51,6 @@ void Logic::playAudioLoop(AudioKey audio) {
         client_->playAudioLoop(audio);
 }
 
+CallRecord &Logic::record() { return client_ ? client_->record() : unused_record_; }
+
 } // namespace eventgamer

@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include "call_record.h"
 #include "client.h"
 #include "timeout_manager.h"
 
@@ -44,9 +45,14 @@ class Logic {
     void hangUp();
     void playAudio(AudioKey audio);
     void playAudioLoop(AudioKey audio);
+    // Record of the attached call, or one that nobody reads without a client.
+    CallRecord &record();
 
     TimeoutManager &timeout_manager_;
     Client *client_;
+
+  private:
+    CallRecord unused_record_;
 };
 
 } // namespace eventgamer

@@ -18,8 +18,10 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include "call_record.h"
 #include "game_logic.h"
 #include "game_protocol.h"
+#include "mapper_watch.h"
 #include "timeout_manager.h"
 
 #include <asio.hpp>
@@ -51,13 +53,17 @@ class FakeClient final : public Client {
     void playAudioLoop(AudioKey audio) override { looped.push_back(audio); }
     void hangUp() override {
         ++hangups;
+        call.ended();
         if (auto *current = logic) {
             logic = nullptr;
             current->clientDetach();
         }
     }
 
+    CallRecord &record() override { return call; }
+
     Logic *logic = nullptr;
+    CallRecord call;
     std::vector<AudioKey> played;
     std::vector<AudioKey> looped;
     unsigned int hangups = 0;
@@ -147,7 +153,8 @@ int main() {
         OSCTransport transport({AddressFamily::ipv4, "127.0.0.1", 0, "127.0.0.1", mapper.port()});
         GameProtocol protocol(transport);
         TimeoutManager timeout_manager;
-        GameLogic game(protocol, timeout_manager);
+        MapperWatch mapper_watch;
+        GameLogic game(protocol, timeout_manager, mapper_watch);
         // Let the fake mapper learn EventGamer's address for its replies.
         protocol.sendMessage({"/test/probe", {}});
         mapper.expect("/test/probe");
@@ -177,6 +184,21 @@ int main() {
             detach(player);
             mapper.expect("/snake/stop");
             require(player.hangups == 0, "Detaching must not hang up");
+            // The unanswered stop is noticed, and so is the next reply.
+            const auto later = MapperWatch::Clock::now() + MapperWatch::reply_timeout;
+            require(mapper_watch.poll(later) == MapperWatch::Change::silent,
+                    "Missing reply to the stop not noticed");
+            mapper.sendGameOver(protocol);
+            require(mapper_watch.poll(later) == MapperWatch::Change::responding,
+                    "Reply without a running game not noticed");
+
+            require(player.call.result() == CallRecord::Result::left_game,
+                    "Leaving a running game recorded with the wrong result");
+            const auto &keys = player.call.game();
+            require(keys && keys->up == 1 && keys->left == 1 && keys->down == 0 &&
+                        keys->right == 0 && keys->ignored == 1 && keys->other == 1,
+                    "Key presses recorded wrongly");
+            require(player.call.firstKeyDelay().has_value(), "First direction not recorded");
         }
 
         {
@@ -208,6 +230,11 @@ int main() {
             require(player.hangups == 0, "Hung up before the announcement finished");
             game.audioFinished(AudioKey::game_over);
             require(player.hangups == 1, "Not hung up after game over announcement");
+            require(player.call.result() == CallRecord::Result::game_over,
+                    "Finished game recorded with the wrong result");
+            require(player.call.playDuration().has_value(), "Playing time not recorded");
+            require(player.call.game()->down == 1 && player.call.game()->ignored == 1,
+                    "Key after game over not recorded as ignored");
             // The game already ended on the MadMapper side: no stop.
             mapper.expectNothing();
         }
