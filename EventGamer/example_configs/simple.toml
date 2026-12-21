@@ -41,6 +41,11 @@ remote_port = 9001
 # max_missed_checks = 3
 # goodbye_fallback_seconds = 10
 
+# Optional game timing; this is the default. 0 turns the timeout off, e.g. for
+# testing with stand-in players who cannot keep pressing keys.
+# [game]
+# no_input_timeout_seconds = 20
+
 # Optional log of every call as JSON, one file per day. Contains phone numbers.
 # The directory is relative to this file and created if needed.
 # [call_log]

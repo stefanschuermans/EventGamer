@@ -41,6 +41,10 @@ Start with [EventGamer/example_configs/simple.toml](EventGamer/example_configs/s
   a waiting caller is asked to press a key, `max_missed_checks` (default 3, 1 to 100)
   how many requests in a row may go unanswered, and `goodbye_fallback_seconds`
   (default 10, 1 to 60) how long to wait for the goodbye before hanging up anyway.
+- `[game]` (optional): `no_input_timeout_seconds` (default 20, 0 to 600) hangs up on
+  a player who presses no key for that long, counted from becoming the player and
+  from every key. `0` turns it off, e.g. for testing with stand-in players; then a
+  silent player keeps the game until they hang up.
 - `[call_log]` (optional): set `directory` to record every call, including the
   caller's number and name, and what happens to EventGamer itself. See [Logs](#logs).
 
@@ -64,8 +68,8 @@ and is dropped the same way.
 When a caller becomes the active player, EventGamer plays the game-start
 announcement and only then forwards their directions; the first one starts the game.
 The announcement should outlast MadMapper's death animation and score screen of the
-previous game. If the player leaves a running game (hang-up, dropped call, 20 s
-without input, hold, or shutdown), EventGamer sends `/snake/stop`. A call that is on
+previous game. If the player leaves a running game (hang-up, dropped call, no key for
+`no_input_timeout_seconds`, hold, or shutdown), EventGamer sends `/snake/stop`. A call that is on
 hold when its turn comes, or that the player puts on hold, is hung up at once and
 the next caller plays. This needs a PBX that passes the hold on to EventGamer;
 otherwise the usual timeouts apply. A game-over reply ends

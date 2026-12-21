@@ -148,7 +148,7 @@ std::string read_password(const std::filesystem::path &base, const toml::table &
 
 Config load_config(const std::filesystem::path &filename) {
     const auto root = toml::parse_file(filename.u8string());
-    check_keys(root, {"sip", "audio", "osc", "queue", "call_log"}, "");
+    check_keys(root, {"sip", "audio", "osc", "queue", "game", "call_log"}, "");
     const auto &sip = require_section(root, "sip");
     const auto &audio = require_section(root, "audio");
     const auto &osc = require_section(root, "osc");
@@ -206,6 +206,14 @@ Config load_config(const std::filesystem::path &filename) {
                              queue_config.goodbye_fallback_seconds);
     }
 
+    GameConfig game_config;
+    if (root.contains("game")) {
+        const auto &game = require_section(root, "game");
+        check_keys(game, {"no_input_timeout_seconds"}, "game");
+        game_config.no_input_timeout_seconds = optional_integer(
+            game, "game", "no_input_timeout_seconds", 0, 600, game_config.no_input_timeout_seconds);
+    }
+
     std::optional<CallLogConfig> call_log_config;
     if (root.contains("call_log")) {
         const auto &call_log = require_section(root, "call_log");
@@ -222,6 +230,7 @@ Config load_config(const std::filesystem::path &filename) {
             {family, require_string(osc, "osc", "bind_host"), require_port(osc, "bind_port"),
              require_string(osc, "osc", "remote_host"), require_port(osc, "remote_port")},
             queue_config,
+            game_config,
             call_log_config};
 }
 

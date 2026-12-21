@@ -255,8 +255,8 @@ void report_mapper_change(MapperWatch::Change change, AppLog *app_log) {
 } // namespace
 
 void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig &osc,
-             const QueueConfig &queue, const std::optional<CallLogConfig> &call_log_config,
-             AppLog *app_log, bool sip_trace) {
+             const QueueConfig &queue, const GameConfig &game,
+             const std::optional<CallLogConfig> &call_log_config, AppLog *app_log, bool sip_trace) {
     // Keep URI construction unambiguous until separate domain/proxy settings exist.
     if (config.server.find_first_of(" \t\r\n@;/<>?#") != std::string::npos ||
         config.server.find("://") != std::string::npos || config.server.rfind("sip:", 0) == 0 ||
@@ -292,6 +292,11 @@ void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig 
     // The limit is compiled into PJSIP, see build_pjsua2.sh.
     std::cout << "Accepting up to " << endpoint_config.uaConfig.maxCalls
               << " simultaneous calls, including the player." << std::endl;
+    if (game.no_input_timeout_seconds == 0) {
+        std::cerr << "Warning: the game's no-input timeout is off; a player who stops "
+                     "pressing keys keeps the game until they hang up."
+                  << std::endl;
+    }
 
     pj::TransportConfig transport;
     transport.port = 0; // Let the OS choose an available local SIP port.
@@ -321,7 +326,8 @@ void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig 
     GameProtocol game_protocol(osc_transport);
     TimeoutManager timeout_manager;
     MapperWatch mapper_watch;
-    auto game_logic = std::make_shared<GameLogic>(game_protocol, timeout_manager, mapper_watch);
+    auto game_logic =
+        std::make_shared<GameLogic>(game_protocol, timeout_manager, mapper_watch, game);
     SipAccount account(audio, queue, game_logic, timeout_manager, call_log_pointer, app_log);
     pj::AccountConfig account_config;
     account_config.idUri = "sip:" + config.username + "@" + config.server;

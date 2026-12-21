@@ -139,6 +139,15 @@ class FakeMapper {
     std::array<char, 65536> buffer_;
 };
 
+// Whether the timeout of a logic expires this many seconds after a moment just
+// before it was started.
+bool expiresAfter(const TimeoutManager &timeouts, const Logic &logic,
+                  TimeoutManager::TimePoint before, unsigned int seconds) {
+    const auto deadline = timeouts.deadline(logic);
+    const auto expected = before + std::chrono::seconds(seconds);
+    return deadline && *deadline >= expected && *deadline < expected + std::chrono::seconds(1);
+}
+
 void attach(GameLogic &game, FakeClient &client) {
     client.logic = &game;
     game.clientAttach(client);
@@ -160,7 +169,7 @@ int main() {
         GameProtocol protocol(transport);
         TimeoutManager timeout_manager;
         MapperWatch mapper_watch;
-        GameLogic game(protocol, timeout_manager, mapper_watch);
+        GameLogic game(protocol, timeout_manager, mapper_watch, GameConfig{});
         // Let the fake mapper learn EventGamer's address for its replies.
         protocol.sendMessage({"/test/probe", {}});
         mapper.expect("/test/probe");
@@ -270,6 +279,45 @@ int main() {
             mapper.expect("/snake/up");
             detach(next);
             mapper.expect("/snake/stop");
+        }
+
+        {
+            // The no-input timeout comes from the config and restarts with every key.
+            // This logic takes over the OSC replies from the one above.
+            GameLogic timed(protocol, timeout_manager, mapper_watch, GameConfig{37});
+            FakeClient player;
+            auto before = std::chrono::steady_clock::now();
+            attach(timed, player);
+            require(expiresAfter(timeout_manager, timed, before, 37),
+                    "Configured timeout not started for a new player");
+            timed.audioFinished(AudioKey::game_starts);
+            before = std::chrono::steady_clock::now();
+            timed.keyPressed('2');
+            mapper.expect("/snake/up");
+            require(expiresAfter(timeout_manager, timed, before, 37),
+                    "Configured timeout not restarted by a key");
+            timed.timeoutExpired();
+            mapper.expect("/snake/stop");
+            require(player.hangups == 1 && player.call.result() == CallRecord::Result::game_timeout,
+                    "Timeout must hang up the player");
+            require(!timeout_manager.deadline(timed), "Timeout left running after the player");
+        }
+
+        {
+            // 0 turns the timeout off; the game works as usual.
+            GameLogic untimed(protocol, timeout_manager, mapper_watch, GameConfig{0});
+            FakeClient player;
+            attach(untimed, player);
+            require(!timeout_manager.deadline(untimed), "Timeout started although it is off");
+            untimed.audioFinished(AudioKey::game_starts);
+            untimed.keyPressed('4');
+            mapper.expect("/snake/left");
+            untimed.keyPressed('5');
+            require(!timeout_manager.deadline(untimed),
+                    "Key started the timeout although it is off");
+            detach(player);
+            mapper.expect("/snake/stop");
+            require(player.hangups == 0, "Player hung up although the timeout is off");
         }
 
         std::cout << "Game logic checks passed\n";

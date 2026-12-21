@@ -79,6 +79,13 @@ struct QueueConfig {
     unsigned int goodbye_fallback_seconds = 10;
 };
 
+// Optional [game] section; the default applies without it.
+struct GameConfig {
+    // Hang up on a player who presses no key for this long, counted from becoming
+    // the player and from every key; 0 turns it off.
+    unsigned int no_input_timeout_seconds = 20;
+};
+
 struct CallLogConfig {
     std::filesystem::path directory;
 };
@@ -88,6 +95,7 @@ struct Config {
     AudioConfig audio;
     OscConfig osc;
     QueueConfig queue;
+    GameConfig game;
     std::optional<CallLogConfig> call_log; // calls are not logged without it
 };
 

@@ -45,8 +45,10 @@ provide a local checkout using CMake's
 `-DFETCHCONTENT_SOURCE_DIR_TOMLPLUSPLUS=/path/to/tomlplusplus` option.
 
 All settings shown in `example_configs/simple.toml` are required, except the
-commented-out `audio.game_music` (background music, silent if omitted) and
-`[call_log]` section (calls are not logged if omitted). Unknown keys
+commented-out ones: the optional sounds `audio.game_music`, `audio.queue_welcome`,
+`audio.queue_music`, and `audio.queue_goodbye` (silent if omitted), the `[queue]`
+and `[game]` sections (defaults apply), and the `[call_log]` section (calls are
+not logged if omitted). Unknown keys
 are rejected. `osc.address_family` accepts exactly `ipv4`, `ipv6`, or `auto`;
 both ports must be integers from 1 to 65535. Audio paths are resolved relative
 to the configuration file. Every audio file is opened once at startup, so a
@@ -208,8 +210,8 @@ the queue. `result` is one of:
 | `result` | Meaning |
 |---|---|
 | `game_over` | Played to the end |
-| `left_game`, `game_timeout` | Hung up while playing; no key for 20 s |
-| `never_started`, `start_timeout` | Became the player without starting a game: hung up; no key for 20 s |
+| `left_game`, `game_timeout` | Hung up while playing; no key for `game.no_input_timeout_seconds` (20 s) |
+| `never_started`, `start_timeout` | Became the player without starting a game: hung up; no key for `game.no_input_timeout_seconds` |
 | `left_queue`, `queue_timeout` | Hung up while waiting; did not answer the key press requests |
 | `on_hold` | On hold when it was the caller's turn, or put on hold while playing |
 | `busy` | Turned away because all lines were in use; has no name, duration, queue, or game |

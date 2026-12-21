@@ -30,13 +30,10 @@
 
 namespace eventgamer {
 
-// time out the game after not input for some time
-static const unsigned int no_input_timeout_seconds = 20;
-
 GameLogic::GameLogic(GameProtocol &protocol, TimeoutManager &timeout_manager,
-                     MapperWatch &mapper_watch)
+                     MapperWatch &mapper_watch, const GameConfig &config)
     : Logic(timeout_manager), protocol_(protocol), mapper_watch_(mapper_watch),
-      state_(State::no_player) {
+      no_input_timeout_seconds_(config.no_input_timeout_seconds), state_(State::no_player) {
     protocol_.setHandler([this](const OSCMessage &message) { messageReceived(message); });
 }
 
@@ -57,7 +54,7 @@ void GameLogic::messageReceived(const OSCMessage &message) {
 
 void GameLogic::keyPressed(char key) {
     std::cout << "game key " << (key <= ' ' ? '?' : key) << std::endl;
-    timeout_manager_.registerTimeout(*this, no_input_timeout_seconds);
+    restartTimeout();
     if (key != '2' && key != '4' && key != '6' && key != '8') {
         record().otherKeyPressed();
         return;
@@ -105,7 +102,7 @@ void GameLogic::clientAttached() {
     state_ = State::intro;
     std::cout << "game client joining" << std::endl;
     record().becamePlayer();
-    timeout_manager_.registerTimeout(*this, no_input_timeout_seconds);
+    restartTimeout();
     // No restart: the game starts with the player's first direction, which also
     // gives MadMapper time to finish a previous game's death and score screens.
     playAudio(AudioKey::game_starts);
@@ -175,6 +172,11 @@ void GameLogic::onGameOver() {
     // The music would only pause during the announcement: end it.
     stopBackground();
     playAudio(AudioKey::game_over);
+}
+
+void GameLogic::restartTimeout() {
+    if (no_input_timeout_seconds_ > 0)
+        timeout_manager_.registerTimeout(*this, no_input_timeout_seconds_);
 }
 
 void GameLogic::sendMessage(const OSCMessage &message) {

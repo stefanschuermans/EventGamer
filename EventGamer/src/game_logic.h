@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include "config.h"
 #include "logic.h"
 
 #include <iosfwd>
@@ -33,7 +34,8 @@ struct OSCMessage;
 
 class GameLogic final : public Logic {
   public:
-    GameLogic(GameProtocol &protocol, TimeoutManager &timeout_manager, MapperWatch &mapper_watch);
+    GameLogic(GameProtocol &protocol, TimeoutManager &timeout_manager, MapperWatch &mapper_watch,
+              const GameConfig &config);
     ~GameLogic() override;
     GameLogic(const GameLogic &) = delete;
     GameLogic &operator=(const GameLogic &) = delete;
@@ -59,6 +61,8 @@ class GameLogic final : public Logic {
 
     void dumpMessage(const OSCMessage &message, std::ostream &stream);
     void onGameOver();
+    // Starts the no-input timeout again, unless it is off.
+    void restartTimeout();
     void sendMessage(const OSCMessage &message);
     void sendUp();
     void sendDown();
@@ -68,6 +72,7 @@ class GameLogic final : public Logic {
 
     GameProtocol &protocol_;
     MapperWatch &mapper_watch_;
+    const unsigned int no_input_timeout_seconds_;
 
     State state_;
 };
