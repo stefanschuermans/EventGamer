@@ -44,7 +44,8 @@ class Logic {
   protected:
     void hangUp();
     void playAudio(AudioKey audio);
-    void playAudioLoop(AudioKey audio);
+    void playBackground(AudioKey audio);
+    void stopBackground();
     // Record of the attached call, or one that nobody reads without a client.
     CallRecord &record();
 

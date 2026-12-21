@@ -46,9 +46,14 @@ void Logic::playAudio(AudioKey audio) {
         client_->playAudio(audio);
 }
 
-void Logic::playAudioLoop(AudioKey audio) {
+void Logic::playBackground(AudioKey audio) {
     if (client_)
-        client_->playAudioLoop(audio);
+        client_->playBackground(audio);
+}
+
+void Logic::stopBackground() {
+    if (client_)
+        client_->stopBackground();
 }
 
 CallRecord &Logic::record() { return client_ ? client_->record() : unused_record_; }

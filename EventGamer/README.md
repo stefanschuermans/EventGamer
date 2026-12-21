@@ -83,15 +83,21 @@ incoming/outgoing SIP messages, including addressing and authentication headers;
 redact those headers before sharing a trace. Normal logging reports the bound
 and advertised SIP address, incoming calls, rejected calls, and queue playback.
 
-Each incoming call is represented by an `ActiveCall` with its own WAV player, so
-one sound plays at a time and starting a sound replaces the current one.
-Calls are kept in a vector in acceptance order, oldest first. No player is created on acceptance. `Client::playAudio()` selects a configured
-sound and starts it when audio media is active. `Client::playAudioLoop()` repeats a
-sound until it is replaced or the call ends, and never reports it as finished.
-Both skip a sound that is not configured.
+Each incoming call is represented by an `ActiveCall` with two WAV players: an
+announcement over background music. `Client::playAudio()` plays an announcement
+once and replaces the current one; `Client::playBackground()` repeats a sound until
+`stopBackground()`, a new logic, or the end of the call. The background is
+disconnected from the call during announcements. The conference bridge reads no
+player without a listener, so the music pauses and resumes where it stopped. The
+same happens to both players while the call is on hold, until the audio is active
+again. Connections are tracked per player and set up again whenever the call's
+audio changes, since PJSIP may replace the audio stream, e.g. on hold.
+WAV files must be supported by PJSUA2 (16-bit PCM mono).
+
+Calls are kept in a vector in acceptance order, oldest first.
 Disconnected calls are removed by the main loop without changing the order of
 remaining calls. Their logic is detached first, so a remote hang-up or dropped call
-of the active player stops a running game before the next caller takes over. Queue WAV files must be supported by PJSUA2 (16-bit PCM mono).
+of the active player stops a running game before the next caller takes over.
 Concurrent call capacity uses PJSUA2's default limit (normally four calls);
 increasing it will require endpoint configuration and possibly rebuilding PJPROJECT.
 
@@ -116,13 +122,14 @@ clang-format engine and the root `.clang-format` style. Install `clangd` on your
 PATH (on Debian: `sudo apt install clangd`). Configure CMake once to generate
 `EventGamer/build/compile_commands.json`, which clangd discovers automatically.
 
-When a sound finishes, `Logic::audioFinished(AudioKey)` is called once
+When an announcement finishes, `Logic::audioFinished(AudioKey)` is called once
 on the main thread. The media-thread EOF callback only sets an atomic flag, so
-logic can safely start a new sound or hang up. Replacing a sound interrupts it
-without a completion notification. QueueLogic uses it to play the queue position
-digit by digit; GameLogic uses it to accept directions and loop the background
-music after the game-start announcement, and to hang up after the game-over
-announcement, which also ends the music.
+logic can safely start a new sound or hang up. An announcement that is not
+configured or cannot be played is reported the same way on the next pass, never from
+inside `playAudio()`. Replacing an announcement interrupts it without a
+notification. QueueLogic uses it to play the queue position digit by digit;
+GameLogic uses it to accept directions and start the background music after the
+game-start announcement, and to hang up after the game-over announcement.
 
 OSC uses standalone Asio for UDP and oscpack for message encoding/decoding.
 CMake prefers installed copies; on Debian use

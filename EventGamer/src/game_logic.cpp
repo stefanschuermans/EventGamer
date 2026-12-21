@@ -127,8 +127,8 @@ void GameLogic::audioFinished(AudioKey audio) {
         std::cout << "game ready, waiting for first direction" << std::endl;
         state_ = State::ready;
         record().gameReady();
-        // Loops until the game-over announcement replaces it or the call ends.
-        playAudioLoop(AudioKey::game_music);
+        // Repeats until game over or the end of the call.
+        playBackground(AudioKey::game_music);
     } else if (state_ == State::over && audio == AudioKey::game_over) {
         hangUp();
     }
@@ -172,6 +172,8 @@ void GameLogic::onGameOver() {
     std::cout << "game over" << std::endl;
     state_ = State::over;
     record().gameOver();
+    // The music would only pause during the announcement: end it.
+    stopBackground();
     playAudio(AudioKey::game_over);
 }
 

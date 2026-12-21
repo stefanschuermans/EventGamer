@@ -39,39 +39,15 @@ void ActiveCall::startRecord() {
     }
 }
 
-void ActiveCall::playAudio(AudioKey audio) { startPlayer(audio, false); }
-
-void ActiveCall::playAudioLoop(AudioKey audio) { startPlayer(audio, true); }
-
-void ActiveCall::startPlayer(AudioKey audio, bool loop) {
-    if (disconnected_) {
-        return;
+std::unique_ptr<ActiveCall::SoundPlayer> ActiveCall::createPlayer(AudioKey audio, bool loop) {
+    const auto path = audio_config_.paths.find(audio);
+    if (path == audio_config_.paths.end()) {
+        return nullptr; // optional sound that is not configured
     }
     try {
-        const auto path = audio_config_.paths.find(audio);
-        if (path == audio_config_.paths.end()) {
-            return; // optional sound that is not configured
-        }
-        auto next = std::make_unique<SoundPlayer>(audio, loop);
-        next->createPlayer(path->second.u8string(), loop ? 0 : PJMEDIA_FILE_NO_LOOP);
-
-        const auto info = getInfo();
-        for (const auto &media : info.media) {
-            if (media.type == PJMEDIA_TYPE_AUDIO && media.status == PJSUA_CALL_MEDIA_ACTIVE) {
-                auto sink = getAudioMedia(static_cast<int>(media.index));
-                if (player_) {
-                    player_->stopTransmit(sink);
-                }
-                next->startTransmit(sink);
-                break;
-            }
-        }
-        // If media is not active yet, onCallMediaState will connect this player later.
-        player_ = std::move(next);
-
-        // Starting audio worked, leave here.
-        return;
-
+        auto player = std::make_unique<SoundPlayer>(audio, loop);
+        player->createPlayer(path->second.u8string(), loop ? 0 : PJMEDIA_FILE_NO_LOOP);
+        return player;
     } catch (const pj::Error &error) {
         std::cerr << "Warning: SIP call " << getId() << ": cannot play audio: " << error.info()
                   << std::endl;
@@ -79,27 +55,128 @@ void ActiveCall::startPlayer(AudioKey audio, bool loop) {
         std::cerr << "Warning: SIP call " << getId() << ": cannot play audio: " << error.what()
                   << std::endl;
     }
+    return nullptr;
+}
 
-    // Starting audio did not work, send the notification already now, so the
-    // logic continues as planned, with only the audio missing, but avoiding
-    // to wait for end of failed audio forever.
-    if (auto current_logic = logic) {
-        current_logic->audioFinished(audio);
+void ActiveCall::playAudio(AudioKey audio) {
+    if (disconnected_) {
+        return;
+    }
+    // Replace the current announcement without reporting it.
+    unplayed_.reset();
+    announcement_ = createPlayer(audio, false);
+    if (!announcement_) {
+        unplayed_ = audio;
+    }
+    try {
+        connectCurrent();
+    } catch (const pj::Error &error) {
+        std::cerr << "Warning: SIP call " << getId() << ": cannot play audio: " << error.info()
+                  << std::endl;
+        // Report it as finished, so the logic goes on with only the sound missing.
+        announcement_.reset();
+        unplayed_ = audio;
     }
 }
 
-void ActiveCall::processAudioEvents() {
-    if (disconnected_ || !player_ || !player_->completed.load() || player_->notified) {
+void ActiveCall::playBackground(AudioKey audio) {
+    if (disconnected_) {
         return;
     }
-    player_->notified = true;
-    const auto audio = player_->audio;
-    std::cout << "SIP call " << getId() << ": audio playback finished: "
-              << audio_config_.paths.at(audio).filename().u8string() << std::endl;
+    background_ = createPlayer(audio, true);
+    try {
+        connectCurrent();
+    } catch (const pj::Error &error) {
+        std::cerr << "Warning: SIP call " << getId()
+                  << ": cannot play background audio: " << error.info() << std::endl;
+    }
+}
+
+void ActiveCall::stopBackground() { background_.reset(); }
+
+std::optional<pj::AudioMedia> ActiveCall::activeAudio() {
+    const auto info = getInfo();
+    for (const auto &media : info.media) {
+        if (media.type == PJMEDIA_TYPE_AUDIO && media.status == PJSUA_CALL_MEDIA_ACTIVE) {
+            return getAudioMedia(static_cast<int>(media.index));
+        }
+    }
+    return std::nullopt;
+}
+
+void ActiveCall::disconnect(SoundPlayer &player) {
+    if (player.sink < 0) {
+        return;
+    }
+    // Fails harmlessly if the connection is already gone, e.g. with the call's
+    // previous audio stream; PJSIP then logs a warning.
+    pjsua_conf_disconnect(player.getPortId(), player.sink);
+    player.sink = -1;
+}
+
+void ActiveCall::connectCurrent() {
+    // The bridge reads no player without a listener, so a disconnected background
+    // keeps its position and resumes there.
+    if (background_ && announcing()) {
+        disconnect(*background_);
+    }
+    SoundPlayer *const current = announcing() ? announcement_.get() : background_.get();
+    if (!current) {
+        return;
+    }
+    const auto sink = activeAudio();
+    if (!sink || current->sink == sink->getPortId()) {
+        return; // no audio yet or on hold: connected once the audio is active
+    }
+    disconnect(*current);
+    current->startTransmit(*sink);
+    current->sink = sink->getPortId();
+}
+
+void ActiveCall::reconnect() {
+    // PJSIP may replace the call's audio stream, e.g. on hold, which drops every
+    // connection to it. Connect again, even to a slot that looks the same.
+    if (announcement_) {
+        disconnect(*announcement_);
+    }
+    if (background_) {
+        disconnect(*background_);
+    }
+    connectCurrent();
+}
+
+void ActiveCall::processAudioEvents() {
+    if (disconnected_) {
+        return;
+    }
+    std::optional<AudioKey> finished;
+    if (unplayed_) {
+        finished = unplayed_;
+        unplayed_.reset();
+    } else if (announcement_ && announcement_->completed.load()) {
+        // EOF only sets an atomic flag on the media thread. Here, on the main
+        // thread, the player may safely be destroyed.
+        finished = announcement_->audio;
+        announcement_.reset();
+        std::cout << "SIP call " << getId() << ": audio playback finished: "
+                  << audio_config_.paths.at(*finished).filename().u8string() << std::endl;
+    } else {
+        return;
+    }
     if (auto current_logic = logic) {
-        // EOF only sets an atomic flag on the media thread. Here the logic may
-        // safely replace/destroy the player or hang up on the main thread.
-        current_logic->audioFinished(audio);
+        // The logic may start the next announcement or hang up here.
+        current_logic->audioFinished(*finished);
+    }
+    // Without a next announcement, the background resumes. Connections are
+    // tracked, so this does nothing if the logic already connected a sound.
+    if (disconnected_) {
+        return;
+    }
+    try {
+        connectCurrent();
+    } catch (const pj::Error &error) {
+        std::cerr << "Warning: SIP call " << getId()
+                  << ": cannot resume background audio: " << error.info() << std::endl;
     }
 }
 
@@ -118,6 +195,9 @@ void ActiveCall::setLogic(std::shared_ptr<Logic> new_logic) {
     if (auto previous_logic = logic) {
         previous_logic->clientDetach();
     }
+    announcement_.reset();
+    unplayed_.reset();
+    background_.reset();
     logic = std::move(new_logic);
     if (auto current_logic = logic) {
         current_logic->clientAttach(*this);
@@ -154,22 +234,11 @@ void ActiveCall::onCallState(pj::OnCallStateParam &) {
 }
 
 void ActiveCall::onCallMediaState(pj::OnCallMediaStateParam &) {
-    if (!player_) {
-        return;
-    }
     try {
-        const auto info = getInfo();
-        for (const auto &media : info.media) {
-            if (media.type == PJMEDIA_TYPE_AUDIO && media.status == PJSUA_CALL_MEDIA_ACTIVE) {
-                auto audio = getAudioMedia(static_cast<int>(media.index));
-                player_->startTransmit(audio);
-                std::cout << "SIP call " << getId() << ": audio playback active" << std::endl;
-                break;
-            }
-        }
+        reconnect();
     } catch (const pj::Error &error) {
-        std::cerr << "Cannot play queue audio: " << error.info() << std::endl;
-        // A caller without working queue audio cannot participate yet.
+        std::cerr << "Cannot play call audio: " << error.info() << std::endl;
+        // A caller without working audio cannot take part.
         record_.failed();
         try {
             pj::CallOpParam response;

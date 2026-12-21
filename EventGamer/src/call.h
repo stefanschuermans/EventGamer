@@ -28,6 +28,7 @@
 
 #include <atomic>
 #include <memory>
+#include <optional>
 
 namespace eventgamer {
 
@@ -41,10 +42,13 @@ class ActiveCall final : public pj::Call, public Client {
     std::shared_ptr<Logic> logic;
 
     void accept();
+    // Also stops every sound, so each logic starts in silence and never hears
+    // about a sound of the previous one.
     void setLogic(std::shared_ptr<Logic> new_logic);
     void setQueuePosition(unsigned int position);
     void playAudio(AudioKey audio) override;
-    void playAudioLoop(AudioKey audio) override;
+    void playBackground(AudioKey audio) override;
+    void stopBackground() override;
     void hangUp() override;
     CallRecord &record() override { return record_; }
     void processAudioEvents();
@@ -66,14 +70,28 @@ class ActiveCall final : public pj::Call, public Client {
         const AudioKey audio;
         const bool loop;
         std::atomic<bool> completed{false};
-        bool notified = false; // Accessed only by the main thread.
+        // Conference slot this player was connected to, or -1. Main thread only.
+        int sink = -1;
     };
 
-    void startPlayer(AudioKey audio, bool loop);
+    // A player for a configured sound, or null if it is not configured or fails.
+    std::unique_ptr<SoundPlayer> createPlayer(AudioKey audio, bool loop);
+    bool announcing() const { return announcement_ || unplayed_; }
+    // Connects the announcement, or without one the background, to the call's
+    // audio, and disconnects the background during announcements. Without active
+    // audio, e.g. on hold, nothing is connected and the players do not advance.
+    void connectCurrent();
+    // Connects again after the call's audio changed: PJSIP may have replaced it.
+    void reconnect();
+    void disconnect(SoundPlayer &player);
+    std::optional<pj::AudioMedia> activeAudio();
 
     AudioConfig audio_config_;
     CallRecord record_;
-    std::unique_ptr<SoundPlayer> player_;
+    std::unique_ptr<SoundPlayer> announcement_;
+    std::unique_ptr<SoundPlayer> background_;
+    // An announcement that could not be played; reported as finished on the next pass.
+    std::optional<AudioKey> unplayed_;
     bool disconnected_ = false;
 };
 

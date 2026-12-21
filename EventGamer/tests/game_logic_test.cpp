@@ -49,8 +49,12 @@ void require(bool condition, const char *message) {
 // Stands in for ActiveCall: hanging up detaches the logic, like setLogic(nullptr).
 class FakeClient final : public Client {
   public:
-    void playAudio(AudioKey audio) override { played.push_back(audio); }
-    void playAudioLoop(AudioKey audio) override { looped.push_back(audio); }
+    void playAudio(AudioKey audio) override {
+        played.push_back(audio);
+        stops_before_last_play = background_stops;
+    }
+    void playBackground(AudioKey audio) override { looped.push_back(audio); }
+    void stopBackground() override { ++background_stops; }
     void hangUp() override {
         ++hangups;
         call.ended();
@@ -66,6 +70,8 @@ class FakeClient final : public Client {
     CallRecord call;
     std::vector<AudioKey> played;
     std::vector<AudioKey> looped;
+    unsigned int background_stops = 0;
+    unsigned int stops_before_last_play = 0;
     unsigned int hangups = 0;
 };
 
@@ -225,6 +231,8 @@ int main() {
                     "Game over announcement must play exactly once");
             require(player.looped == std::vector<AudioKey>{AudioKey::game_music},
                     "Music must not restart after game over");
+            require(player.background_stops == 1 && player.stops_before_last_play == 1,
+                    "Music not stopped before the game over announcement");
             game.keyPressed('6');
             mapper.expectNothing();
             require(player.hangups == 0, "Hung up before the announcement finished");

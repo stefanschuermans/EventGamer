@@ -30,12 +30,17 @@ class Client {
   public:
     virtual ~Client() = default;
 
-    // Both replace the current sound. A sound that is not configured is skipped
-    // and leaves the current sound playing.
-    // Plays once; Logic::audioFinished() reports the end.
+    // A call has two layers of sound: announcements over background music.
+    // Plays an announcement once, replacing the current one without reporting it.
+    // The background pauses meanwhile. Logic::audioFinished() reports the end on a
+    // later main-loop pass, never from inside this call, also for a sound that is not
+    // configured or cannot be played, so a sequence of sounds skips it.
     virtual void playAudio(AudioKey audio) = 0;
-    // Repeats until replaced or the call ends; never reported as finished.
-    virtual void playAudioLoop(AudioKey audio) = 0;
+    // Repeats a sound behind the announcements until stopped or replaced; never
+    // reported as finished. It pauses during announcements and resumes where it
+    // stopped. A sound that is not configured leaves the background silent.
+    virtual void playBackground(AudioKey audio) = 0;
+    virtual void stopBackground() = 0;
     virtual void hangUp() = 0;
     // Collects what happens during this call for the call log.
     virtual CallRecord &record() = 0;
