@@ -69,6 +69,10 @@ class ActiveCall final : public pj::Call, public QueueMember {
     class SoundPlayer final : public pj::AudioMediaPlayer {
       public:
         SoundPlayer(AudioKey key, bool repeat) : audio(key), loop(repeat) {}
+        // pjsua2's destructor would remove the conference port twice, and PJSIP logs
+        // the second attempt as a failure. Without the port number, only
+        // pjsua_player_destroy() removes it, once.
+        ~SoundPlayer() override { id = PJSUA_INVALID_ID; }
         // A looping player reaches EOF on every repetition and never completes.
         void onEof2() override {
             if (!loop)
