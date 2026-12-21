@@ -9,7 +9,7 @@ password_file = "epvpn-snake_password.txt"
 in_queue = "audio/in_queue.wav"
 queue_press_key = "audio/queue_press_key.wav"
 game_starts = "audio/game_starts.wav"
-game_over = "audio/game_over.wav"
+game_over = "audio/schüss.wav"
 # Optional background music, repeated from the end of game_starts until game_over.
 game_music = "audio/Happy H Christmas - Maniacs of Noise.wav"
 digit_0 = "audio/digit_0.wav"
