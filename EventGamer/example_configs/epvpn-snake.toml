@@ -12,6 +12,11 @@ game_starts = "audio/game_starts.wav"
 game_over = "audio/schüss.wav"
 # Optional background music, repeated from the end of game_starts until game_over.
 game_music = "audio/Happy H Christmas - Maniacs of Noise.wav"
+# Optional queue sounds: welcome before the first position, background music
+# while waiting, and goodbye before hanging up on a caller who stopped answering.
+# queue_welcome = "audio/queue_welcome.wav"
+# queue_music = "audio/queue_music.wav"
+# queue_goodbye = "audio/queue_goodbye.wav"
 digit_0 = "audio/digit_0.wav"
 digit_1 = "audio/digit_1.wav"
 digit_2 = "audio/digit_2.wav"
@@ -29,6 +34,12 @@ bind_host = "127.0.0.1"
 bind_port = 9001
 remote_host = "127.0.0.1"
 remote_port = 8011
+
+# Optional queue timing; these are the defaults.
+# [queue]
+# check_interval_seconds = 20
+# max_missed_checks = 3
+# goodbye_fallback_seconds = 10
 
 # Optional log of every call as JSON, one file per day. Contains phone numbers.
 # The directory is relative to this file and created if needed.

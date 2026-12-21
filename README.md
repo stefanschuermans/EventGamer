@@ -27,12 +27,20 @@ Start with [EventGamer/example_configs/simple.toml](EventGamer/example_configs/s
   input port. Set `bind_host` and `bind_port` for EventGamer's incoming OSC replies,
   and select `address_family` (`ipv4`, `ipv6`, or `auto`). The example uses ports
   9001 for MadMapper and 9000 for EventGamer.
-- `[audio]`: set `in_queue`, `game_starts`, and `game_over` to the announcement
-  WAV files (16-bit PCM mono). Relative paths resolve from the config directory.
-  Optionally set `game_music` to background music; it repeats from the end of the
+- `[audio]`: set the announcement WAV files (16-bit PCM mono). Relative paths
+  resolve from the config directory. Required: `in_queue` ("you are at position"),
+  `digit_0` to `digit_9`, `queue_press_key`, `game_starts`, and `game_over`.
+  Optional: `queue_welcome`, played once before the first position; `queue_music`,
+  background music while waiting; `queue_goodbye`, played before hanging up on a
+  caller who stopped answering; and `game_music`, which repeats from the end of the
   game-start announcement until the game-over announcement or the end of the call.
+  Without an optional sound, that part is silent.
   Phone calls cut bass and treble, so pick music with a clear melody, mix it quieter
   than the announcements, and make its end run smoothly into its start.
+- `[queue]` (optional): `check_interval_seconds` (default 20, 10 to 600) is how often
+  a waiting caller is asked to press a key, `max_missed_checks` (default 3, 1 to 100)
+  how many requests in a row may go unanswered, and `goodbye_fallback_seconds`
+  (default 10, 1 to 60) how long to wait for the goodbye before hanging up anyway.
 - `[call_log]` (optional): set `directory` to record every call, including the
   caller's number and name, and what happens to EventGamer itself. See [Logs](#logs).
 

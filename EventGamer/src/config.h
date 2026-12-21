@@ -41,7 +41,10 @@ enum class AudioKey {
     queue_press_key,
     game_starts,
     game_over,
-    game_music, // optional, may be missing from AudioConfig::paths
+    game_music,    // optional, may be missing from AudioConfig::paths
+    queue_welcome, // optional
+    queue_music,   // optional
+    queue_goodbye, // optional
     digit_0,
     digit_1,
     digit_2,
@@ -66,6 +69,16 @@ struct OscConfig {
     std::uint16_t remote_port;
 };
 
+// Optional [queue] section; the defaults apply without it.
+struct QueueConfig {
+    // A waiting caller hears a check-in this often, counted from joining.
+    unsigned int check_interval_seconds = 20;
+    // Unanswered check-ins in a row before the goodbye and hang-up.
+    unsigned int max_missed_checks = 3;
+    // Hang up this long after the goodbye started, even if it has not finished.
+    unsigned int goodbye_fallback_seconds = 10;
+};
+
 struct CallLogConfig {
     std::filesystem::path directory;
 };
@@ -74,6 +87,7 @@ struct Config {
     SipConfig sip;
     AudioConfig audio;
     OscConfig osc;
+    QueueConfig queue;
     std::optional<CallLogConfig> call_log; // calls are not logged without it
 };
 

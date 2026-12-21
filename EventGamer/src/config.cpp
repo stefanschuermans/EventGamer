@@ -37,6 +37,9 @@ const std::map<AudioKey, std::string_view> audio_key_names{
     {AudioKey::game_starts, "game_starts"},
     {AudioKey::game_over, "game_over"},
     {AudioKey::game_music, "game_music"},
+    {AudioKey::queue_welcome, "queue_welcome"},
+    {AudioKey::queue_music, "queue_music"},
+    {AudioKey::queue_goodbye, "queue_goodbye"},
     {AudioKey::digit_0, "digit_0"},
     {AudioKey::digit_1, "digit_1"},
     {AudioKey::digit_2, "digit_2"},
@@ -96,6 +99,21 @@ std::uint16_t require_port(const toml::table &table, std::string_view key) {
     return static_cast<std::uint16_t>(integer->get());
 }
 
+unsigned int optional_integer(const toml::table &table, std::string_view section,
+                              std::string_view key, unsigned int min, unsigned int max,
+                              unsigned int fallback) {
+    if (!table.contains(key)) {
+        return fallback;
+    }
+    const auto *integer = table[key].as_integer();
+    if (!integer || integer->get() < min || integer->get() > max) {
+        throw std::runtime_error(std::string{section} + "." + std::string{key} +
+                                 " must be an integer between " + std::to_string(min) + " and " +
+                                 std::to_string(max));
+    }
+    return static_cast<unsigned int>(integer->get());
+}
+
 std::string read_password(const std::filesystem::path &base, const toml::table &sip) {
     const auto relative = std::filesystem::u8path(require_string(sip, "sip", "password_file"));
     if (relative.has_root_path()) {
@@ -130,7 +148,7 @@ std::string read_password(const std::filesystem::path &base, const toml::table &
 
 Config load_config(const std::filesystem::path &filename) {
     const auto root = toml::parse_file(filename.u8string());
-    check_keys(root, {"sip", "audio", "osc", "call_log"}, "");
+    check_keys(root, {"sip", "audio", "osc", "queue", "call_log"}, "");
     const auto &sip = require_section(root, "sip");
     const auto &audio = require_section(root, "audio");
     const auto &osc = require_section(root, "osc");
@@ -162,13 +180,30 @@ Config load_config(const std::filesystem::path &filename) {
     const auto base = std::filesystem::absolute(filename).parent_path();
     AudioConfig audio_config;
     for (const auto &[key, name] : audio_key_names) {
-        // Background music is optional: without it the game is silent.
-        if (key == AudioKey::game_music && !audio.contains(name)) {
+        // Music, welcome and goodbye are optional: without them it is silent.
+        const bool optional = key == AudioKey::game_music || key == AudioKey::queue_welcome ||
+                              key == AudioKey::queue_music || key == AudioKey::queue_goodbye;
+        if (optional && !audio.contains(name)) {
             continue;
         }
         const auto path = std::filesystem::u8path(require_string(audio, "audio", name));
         audio_config.paths.emplace(key,
                                    (path.is_absolute() ? path : base / path).lexically_normal());
+    }
+
+    QueueConfig queue_config;
+    if (root.contains("queue")) {
+        const auto &queue = require_section(root, "queue");
+        check_keys(queue,
+                   {"check_interval_seconds", "max_missed_checks", "goodbye_fallback_seconds"},
+                   "queue");
+        queue_config.check_interval_seconds = optional_integer(
+            queue, "queue", "check_interval_seconds", 10, 600, queue_config.check_interval_seconds);
+        queue_config.max_missed_checks = optional_integer(queue, "queue", "max_missed_checks", 1,
+                                                          100, queue_config.max_missed_checks);
+        queue_config.goodbye_fallback_seconds =
+            optional_integer(queue, "queue", "goodbye_fallback_seconds", 1, 60,
+                             queue_config.goodbye_fallback_seconds);
     }
 
     std::optional<CallLogConfig> call_log_config;
@@ -186,6 +221,7 @@ Config load_config(const std::filesystem::path &filename) {
             audio_config,
             {family, require_string(osc, "osc", "bind_host"), require_port(osc, "bind_port"),
              require_string(osc, "osc", "remote_host"), require_port(osc, "remote_port")},
+            queue_config,
             call_log_config};
 }
 
