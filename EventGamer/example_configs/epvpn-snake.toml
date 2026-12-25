@@ -8,9 +8,9 @@ password_file = "epvpn-snake_password.txt"
 # Relative paths are resolved against this configuration file's directory.
 # In the order a caller hears them. Without an optional sound, that part is silent.
 # Optional: played once when a caller joins, before their position.
-# queue_welcome = "audio/queue_welcome.wav"
+queue_welcome = "audio/welcome_to_queue.wav"
 # "You are at position", before the digits of every position announcement.
-queue_position = "audio/in_queue.wav"
+queue_position = "audio/you_are_at_queue_position.wav"
 # The digits of the position, e.g. 1 then 2 for position 12.
 digit_0 = "audio/digit_0.wav"
 digit_1 = "audio/digit_1.wav"
@@ -25,9 +25,9 @@ digit_9 = "audio/digit_9.wav"
 # Ends every check-in: asks the caller to press any key.
 queue_press_key = "audio/queue_press_key.wav"
 # Optional background music while waiting.
-# queue_music = "audio/queue_music.wav"
+queue_music = "audio/ikoliks_aj-hotel-elevator-music-332339.wav"
 # Optional: played before hanging up on a caller who stopped answering.
-# queue_goodbye = "audio/queue_goodbye.wav"
+queue_goodbye = "audio/schüss_only.wav"
 # Played when the caller's turn comes; directions count once it has finished.
 game_starts = "audio/game_starts.wav"
 # Optional background music, repeated from the end of game_starts until game_over.
@@ -42,16 +42,16 @@ bind_port = 9001
 remote_host = "127.0.0.1"
 remote_port = 8011
 
-# Optional queue timing; these are the defaults.
-# [queue]
-# check_interval_seconds = 20
-# max_missed_checks = 3
-# goodbye_fallback_seconds = 10
+# Optional queue timing
+[queue]
+check_interval_seconds = 30
+max_missed_checks = 2
+goodbye_fallback_seconds = 10
 
 # Optional game timing; this is the default. 0 turns the timeout off, e.g. for
 # testing with stand-in players who cannot keep pressing keys.
-# [game]
-# no_input_timeout_seconds = 20
+[game]
+no_input_timeout_seconds = 20
 
 # Optional log of every call as JSON, one file per day. Contains phone numbers.
 # The directory is relative to this file and created if needed.
