@@ -52,6 +52,7 @@ int main() {
 
         require(retry.due(now), "First registration was not due at once");
         require(!retry.due(now), "Registration attempt was due twice");
+        require(!retry.scheduled(), "Attempt in progress counted as scheduled");
 
         failAndExpect(retry, now, 5s, "First retry delay is not 5 s");
         failAndExpect(retry, now, 10s, "Retry delay did not double");
@@ -62,6 +63,7 @@ int main() {
 
         // A failure reported twice (an exception and a callback) counts once.
         require(retry.failed(now) == 60s, "Retry delay is not capped at 60 s");
+        require(retry.scheduled(), "Failure did not schedule a retry");
         require(retry.failed(now + 1500ms) == 59s, "Second report changed the schedule");
         require(!retry.due(now + 59s), "Second report moved the retry earlier");
         require(retry.due(now + 60s), "Second report moved the retry later");

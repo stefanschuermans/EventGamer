@@ -76,7 +76,10 @@ PJSUA2's own retry is disabled because it gives up for good on failures it does 
 consider transient, such as a 401 after repeated stale nonces during a server
 outage. Each registration result is printed with its status code, reason, PJSIP
 error, and the time until the next retry; rejected credentials keep being retried
-until they are fixed in the config and the app is restarted. The main thread polls
+until they are fixed in the config and the app is restarted. `cannot resolve` means
+that the name in `sip.server` was not found: there is no internet connection, DNS
+does not work, or the name is wrong. PJSIP's own lines, which start with a time,
+call the same failure a 502, although no server sent one. The main thread polls
 SIP events at intervals up to 10 ms.
 No physical sound device is required.
 
@@ -237,7 +240,7 @@ local date of the event:
 | `stop` | `reason` is the signal, such as `SIGINT` for Ctrl+C, or `error` with an `error` message |
 | `start_failed` | Ended before it was ready, with the `error`; errors in the config file are only printed |
 | `crash` | Found at the next start: the previous run did not stop normally. `last_alive` is up to a minute before the crash |
-| `sip_online`, `sip_offline` | Registered, so calls can arrive; or not, with SIP `code` and `reason` |
+| `sip_online`, `sip_offline` | Registered, so calls can arrive; or not, with the `reason` and SIP `code`, if there is one |
 | `madmapper_silent`, `madmapper_responding` | No game-over reply within 5 s of `/snake/stop`; a reply arrived again |
 
 A version ending in `-dirty` was built with uncommitted changes. Connection states are

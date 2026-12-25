@@ -38,6 +38,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -46,11 +47,11 @@ namespace {
 
 class SipAccount final : public pj::Account {
   public:
-    // Both logs may be null.
-    SipAccount(const AudioConfig &audio, const QueueConfig &queue,
+    // server is only used in messages. Both logs may be null.
+    SipAccount(std::string server, const AudioConfig &audio, const QueueConfig &queue,
                std::shared_ptr<GameLogic> game_logic, TimeoutManager &timeout_manager,
                CallLog *call_log, AppLog *app_log)
-        : audio_config_(audio),
+        : server_(std::move(server)), audio_config_(audio),
           queue_(std::move(game_logic),
                  [&timeout_manager, queue]() {
                      return std::make_shared<QueueLogic>(timeout_manager, queue);
@@ -135,41 +136,36 @@ class SipAccount final : public pj::Account {
         try {
             setRegistration(true);
         } catch (const pj::Error &error) {
-            const auto delay = registration_retry_.failed(RegistrationRetry::Clock::now());
-            std::cerr << "Cannot send SIP registration: " << error.info() << "; retrying in "
-                      << delay.count() << " s" << std::endl;
-            if (app_log_)
-                app_log_->sipOffline(0, error.reason);
+            // Usually PJSIP has already reported this failure to onRegState(),
+            // which scheduled the next attempt.
+            if (!registration_retry_.scheduled())
+                registration_failed(0, error.reason, error.status);
         }
     }
 
     void onRegState(pj::OnRegStateParam &parameter) override {
         try {
             const auto info = getInfo();
+            // Same failure test as PJSIP; a successful unregistration is none.
+            const int code = parameter.code;
+            const bool failed = parameter.status != PJ_SUCCESS || code < 0 || code >= 300;
+            if (failed && !info.regIsActive) {
+                registration_failed(code > 0 ? static_cast<unsigned int>(code) : 0,
+                                    parameter.reason, parameter.status);
+                return;
+            }
             std::cout << "SIP registration: " << parameter.code;
             if (!parameter.reason.empty())
                 std::cout << ' ' << parameter.reason;
             std::cout << (info.regIsActive ? " (registered)" : " (not registered)");
             if (parameter.status != PJ_SUCCESS)
                 std::cout << ": " << pj::Endpoint::instance().utilStrError(parameter.status);
-            // Same failure test as PJSIP; a successful unregistration is none.
-            const int code = parameter.code;
-            const bool failed = parameter.status != PJ_SUCCESS || code < 0 || code >= 300;
+            std::cout << std::endl;
             if (info.regIsActive) {
                 registration_retry_.succeeded();
                 if (app_log_)
                     app_log_->sipOnline();
-            } else if (failed) {
-                const auto delay = registration_retry_.failed(RegistrationRetry::Clock::now());
-                std::cout << "; retrying in " << delay.count() << " s";
-                if (app_log_) {
-                    auto reason = parameter.reason;
-                    if (reason.empty() && parameter.status != PJ_SUCCESS)
-                        reason = pj::Endpoint::instance().utilStrError(parameter.status);
-                    app_log_->sipOffline(code > 0 ? static_cast<unsigned int>(code) : 0, reason);
-                }
             }
-            std::cout << std::endl;
         } catch (const pj::Error &error) {
             std::cerr << "Cannot read SIP registration state: " << error.info() << std::endl;
             // Without the state, retrying is safer than possibly never registering.
@@ -178,6 +174,35 @@ class SipAccount final : public pj::Account {
     }
 
   private:
+    // Schedules the next attempt and reports the failure. code is the SIP
+    // status, or 0 if there is none; status is PJSIP's own error, if any.
+    void registration_failed(unsigned int code, std::string reason, pj_status_t status) {
+        const auto delay = registration_retry_.failed(RegistrationRetry::Clock::now());
+        auto &endpoint = pj::Endpoint::instance();
+        std::string error;
+        if (status != PJ_SUCCESS)
+            error = endpoint.utilStrError(status);
+        // If the server's name cannot be resolved, PJSIP reports a 502 that no
+        // server sent, with only the text of its own error to tell them apart.
+        if (status == PJ_ERESOLVE || reason == endpoint.utilStrError(PJ_ERESOLVE)) {
+            code = 0;
+            reason = "cannot resolve \"" + server_ +
+                     "\"; check the internet connection, DNS and sip.server";
+            error.clear();
+        } else if (reason.empty()) {
+            reason = error;
+        }
+        std::cerr << "SIP registration failed: ";
+        if (code != 0)
+            std::cerr << code << ' ';
+        std::cerr << reason;
+        if (!error.empty() && error != reason)
+            std::cerr << ": " << error;
+        std::cerr << ". Retrying in " << delay.count() << " s" << std::endl;
+        if (app_log_)
+            app_log_->sipOffline(code, reason);
+    }
+
     void log_call(ActiveCall &call) {
         if (call_log_)
             call_log_->write(call.record());
@@ -193,6 +218,7 @@ class SipAccount final : public pj::Account {
         }
     }
 
+    std::string server_;
     AudioConfig audio_config_;
     CallQueue queue_;
     CallLog *call_log_;
@@ -328,7 +354,8 @@ void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig 
     MapperWatch mapper_watch;
     auto game_logic =
         std::make_shared<GameLogic>(game_protocol, timeout_manager, mapper_watch, game);
-    SipAccount account(audio, queue, game_logic, timeout_manager, call_log_pointer, app_log);
+    SipAccount account(config.server, audio, queue, game_logic, timeout_manager, call_log_pointer,
+                       app_log);
     pj::AccountConfig account_config;
     account_config.idUri = "sip:" + config.username + "@" + config.server;
     account_config.regConfig.registrarUri = "sip:" + config.server;

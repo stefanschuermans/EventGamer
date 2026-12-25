@@ -37,6 +37,8 @@ class RegistrationRetry {
     // True once when the scheduled attempt is due; the schedule is then cleared
     // until the attempt fails.
     bool due(Clock::time_point now);
+    // Whether the next attempt is already scheduled.
+    bool scheduled() const { return next_attempt_.has_value(); }
     // Schedules the next attempt after a failed one and returns the time until
     // it. A failure reported while an attempt is already scheduled keeps that
     // schedule, so one failure reported twice counts once.
