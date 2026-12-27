@@ -45,8 +45,10 @@ for both games:
   Relative paths resolve from the config directory. In the order a caller hears them:
   - `queue_welcome` (optional): played once when a caller has to wait. A good place to
     explain the controls of the game.
-  - `queue_position`: "you are at position", followed by `digit_0` to `digit_9` for
-    each digit of the position. Every position announcement starts with it.
+  - `queue_position`: "you are at position", followed by the number: one of `digit_1`
+    to `digit_9` and `number_10` to `number_20`. Every position announcement starts
+    with it. Numbers above 20 are said digit by digit, with `digit_0` to `digit_9`; they
+    occur only with a higher [limit of callers](#number-of-callers).
   - `waiting_for_opponent` (Pong): instead of the position, if only an opponent is
     missing.
   - `queue_press_key`: ends every check-in and asks the caller to press any key.

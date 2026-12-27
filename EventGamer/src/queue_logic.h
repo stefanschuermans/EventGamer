@@ -53,9 +53,9 @@ class QueueLogic final : public Logic {
 
   private:
     // Parts of an announcement: queue_welcome or opponent_left, queue_position or
-    // waiting_for_opponent, the digits, queue_press_key, queue_goodbye. The digits are
-    // worked out only when they are reached, so they always say the latest position.
-    enum class Step { welcome, position, digits, press_key, goodbye };
+    // waiting_for_opponent, the number, queue_press_key, queue_goodbye. The number is
+    // worked out only when it is reached, so it always says the latest position.
+    enum class Step { welcome, position, number, press_key, goodbye };
 
     // Replaces the current announcement, if any.
     void announce(std::initializer_list<Step> steps, bool check_in);
@@ -67,16 +67,16 @@ class QueueLogic final : public Logic {
     unsigned int position_ = 0;
     // Steps of the current announcement still to play, after the current sound.
     std::deque<Step> steps_;
-    // Digits of the position still to play, after the current sound.
-    std::deque<AudioKey> digits_;
+    // Sounds of the number still to play, after the current sound.
+    std::deque<AudioKey> number_;
     // An announcement is playing; otherwise the background music is.
     bool playing_ = false;
     // The current announcement is a check-in and ends with the key request.
     bool check_in_ = false;
     // The current announcement has begun to say the position.
     bool position_begun_ = false;
-    // The current announcement has reached its digits.
-    bool digits_spoken_ = false;
+    // The current announcement has reached its number.
+    bool number_spoken_ = false;
     // A check-in asked for a key, and none was pressed since.
     bool request_open_ = false;
     unsigned int missed_ = 0;

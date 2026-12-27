@@ -57,9 +57,10 @@ unavailable = "audio/pong/unavailable.wav"
 [audio]
 # Relative paths are resolved against this configuration file's directory.
 # Without an optional sound, that part is silent.
-# "You are at position", before the digits of every position announcement.
+# "You are at position", before the number in every position announcement.
 queue_position = "audio/you_are_at_queue_position.wav"
-# The digits of the position, e.g. 1 then 2 for position 12.
+# The number of the position. Only above 20 it is said digit by digit, which takes a
+# higher max_calls in build_pjsua2.sh.
 digit_0 = "audio/digit_0.wav"
 digit_1 = "audio/digit_1.wav"
 digit_2 = "audio/digit_2.wav"
@@ -70,6 +71,17 @@ digit_6 = "audio/digit_6.wav"
 digit_7 = "audio/digit_7.wav"
 digit_8 = "audio/digit_8.wav"
 digit_9 = "audio/digit_9.wav"
+number_10 = "audio/number_10.wav"
+number_11 = "audio/number_11.wav"
+number_12 = "audio/number_12.wav"
+number_13 = "audio/number_13.wav"
+number_14 = "audio/number_14.wav"
+number_15 = "audio/number_15.wav"
+number_16 = "audio/number_16.wav"
+number_17 = "audio/number_17.wav"
+number_18 = "audio/number_18.wav"
+number_19 = "audio/number_19.wav"
+number_20 = "audio/number_20.wav"
 # Ends every check-in: asks the caller to press any key.
 queue_press_key = "audio/queue_press_key.wav"
 # Optional background music while waiting.

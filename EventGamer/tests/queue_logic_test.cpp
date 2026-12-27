@@ -129,6 +129,7 @@ const auto opponent_left = AudioKey::opponent_left;
 const auto digit_1 = AudioKey::digit_1;
 const auto digit_2 = AudioKey::digit_2;
 const auto digit_3 = AudioKey::digit_3;
+const auto number_12 = AudioKey::number_12;
 
 // Unusual values show that no default or constant is used instead.
 const QueueConfig config{37, 3, 4};
@@ -141,8 +142,8 @@ void checkJoining(TimeoutManager &timeouts) {
     require(call.background == AudioKey::queue_music, "Queue music not started");
     requireTimeout(timeouts, *logic, before, 37s, "First check-in not timed from joining");
     finishAll(call);
-    require(call.played == Sounds{welcome, queue_position, digit_1, digit_2},
-            "Welcome must be followed by the position, digit by digit");
+    require(call.played == Sounds{welcome, queue_position, number_12},
+            "Welcome must be followed by the position");
 
     // Leaving the queue stops the music and the check-ins.
     call.setLogic(nullptr);
@@ -278,7 +279,7 @@ void checkPositions(TimeoutManager &timeouts) {
         call.setLogic(nullptr);
     }
     {
-        // Before the digits, the announcement just says the new position.
+        // Before the number, the announcement just says the new position.
         FakeCall call;
         auto logic = join(call, timeouts, config, 4);
         logic->setQueuePosition(3);
@@ -288,7 +289,7 @@ void checkPositions(TimeoutManager &timeouts) {
         call.setLogic(nullptr);
     }
     {
-        // After the digits of a check-in, it starts again and still asks for a key.
+        // After the number of a check-in, it starts again and still asks for a key.
         FakeCall call;
         auto logic = join(call, timeouts, config, 3);
         finishAll(call);
@@ -312,6 +313,31 @@ void checkPositions(TimeoutManager &timeouts) {
                 "Check-in must replace the welcome");
         call.setLogic(nullptr);
     }
+}
+
+// Every position that max_calls allows is one sound; only larger ones are digits.
+void checkNumbers(TimeoutManager &timeouts) {
+    const auto spoken = [&timeouts](unsigned int position) {
+        FakeCall call;
+        join(call, timeouts, config, position);
+        finishAll(call);
+        const auto number = call.since(2); // after welcome and queue_position
+        call.setLogic(nullptr);
+        return number;
+    };
+    const Sounds numbers{
+        AudioKey::digit_1,   AudioKey::digit_2,   AudioKey::digit_3,   AudioKey::digit_4,
+        AudioKey::digit_5,   AudioKey::digit_6,   AudioKey::digit_7,   AudioKey::digit_8,
+        AudioKey::digit_9,   AudioKey::number_10, AudioKey::number_11, AudioKey::number_12,
+        AudioKey::number_13, AudioKey::number_14, AudioKey::number_15, AudioKey::number_16,
+        AudioKey::number_17, AudioKey::number_18, AudioKey::number_19, AudioKey::number_20,
+    };
+    for (unsigned int position = 1; position <= 20; ++position)
+        require(spoken(position) == Sounds{numbers[position - 1]},
+                "Position " + std::to_string(position) + " not said as one number");
+    require(spoken(21) == Sounds{digit_2, digit_1}, "Position 21 not said digit by digit");
+    require(spoken(130) == Sounds{digit_1, digit_3, AudioKey::digit_0},
+            "Position 130 not said digit by digit");
 }
 
 // Pong: at position 0 only an opponent is missing.
@@ -376,6 +402,7 @@ int main() {
         checkMissedCheckIns(timeouts);
         checkKeys(timeouts);
         checkPositions(timeouts);
+        checkNumbers(timeouts);
         checkWaitingForOpponent(timeouts);
         std::cout << "Queue logic checks passed\n";
         return 0;

@@ -101,6 +101,17 @@ digit_6 = "shared/6.wav"
 digit_7 = "shared/7.wav"
 digit_8 = "shared/8.wav"
 digit_9 = "shared/9.wav"
+number_10 = "shared/10.wav"
+number_11 = "shared/11.wav"
+number_12 = "shared/12.wav"
+number_13 = "shared/13.wav"
+number_14 = "shared/14.wav"
+number_15 = "shared/15.wav"
+number_16 = "shared/16.wav"
+number_17 = "shared/17.wav"
+number_18 = "shared/18.wav"
+number_19 = "shared/19.wav"
+number_20 = "shared/20.wav"
 queue_press_key = "shared/press_key.wav"
 game_over = "shared/game_over.wav"
 no_game = "shared/no_game.wav"
@@ -156,6 +167,9 @@ void checkBothGames(const Fixture &f) {
     require(is(first, AudioKey::digit_7, "shared/7.wav") &&
                 is(second, AudioKey::digit_7, "shared/7.wav"),
             "Shared sound missing");
+    require(is(first, AudioKey::number_10, "shared/10.wav") &&
+                is(first, AudioKey::number_20, "shared/20.wav"),
+            "Number read wrongly");
     require(first.audio.paths.count(AudioKey::game_starts_left) == 0 &&
                 second.audio.paths.count(AudioKey::game_starts) == 0,
             "Sound of the other game loaded");
@@ -184,6 +198,10 @@ void checkErrors(const Fixture &f) {
     f.rejects(base + shared + snake + pong + pong_unavailable + start_pong,
               {"snake.audio.unavailable", "audio.unavailable"});
     f.rejects(base + snake, {"snake.audio."});
+    // Configs from before the numbers had their own sounds.
+    auto no_number = base + shared + snake;
+    no_number.replace(no_number.find("number_13 = "), 9, "# missing");
+    f.rejects(no_number, {"snake.audio.number_13", "audio.number_13"});
     f.rejects(base + shared + snake + "game_starts_left = \"left.wav\"\n",
               {"snake.audio.game_starts_left", "pong"});
     f.rejects(base + shared + snake + "typo = \"typo.wav\"\n", {"snake.audio.typo"});

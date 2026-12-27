@@ -41,7 +41,7 @@ struct SipConfig {
 // be missing from AudioConfig::paths.
 enum class AudioKey {
     queue_welcome,  // optional, once when joining
-    queue_position, // "you are at position", before the digits
+    queue_position, // "you are at position", before the number
     digit_0,
     digit_1,
     digit_2,
@@ -52,6 +52,17 @@ enum class AudioKey {
     digit_7,
     digit_8,
     digit_9,
+    number_10,
+    number_11,
+    number_12,
+    number_13,
+    number_14,
+    number_15,
+    number_16,
+    number_17,
+    number_18,
+    number_19,
+    number_20,
     queue_press_key,      // ends every check-in
     queue_music,          // optional, while waiting
     queue_goodbye,        // optional, before hanging up on a silent caller

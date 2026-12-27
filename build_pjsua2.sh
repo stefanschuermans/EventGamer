@@ -25,6 +25,8 @@ readonly pjproject_version="2.17"
 # Most simultaneous calls: one player plus the queue; further callers hear a busy
 # signal. PJPROJECT's default is only 4. Above about 30, its limits on sockets
 # (PJ_IOQUEUE_MAX_HANDLES, 2 per call) and players (PJSUA_MAX_PLAYERS) also matter.
+# EventGamer has a sound for every queue position up to 20 and says higher ones digit
+# by digit.
 readonly max_calls=20
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly repo_dir
