@@ -21,7 +21,7 @@ no_input_timeout_seconds = 20
 # Optional: played once when a caller has to wait, before their position.
 queue_welcome = "audio/welcome_to_queue.wav"
 # Played when the caller's turn comes; directions count once it has finished.
-game_starts = "audio/game_starts.wav"
+game_starts = "audio/snake/welcome_english_unexcited_german.wav"
 # Optional background music, repeated from the end of game_starts until game_over.
 game_music = "audio/Happy H Christmas - Maniacs of Noise.wav"
 # Played after MadMapper reports game over; then EventGamer hangs up.
@@ -38,19 +38,19 @@ password_file = "epvpn-pong_password.txt"
 no_input_timeout_seconds = 20
 
 [pong.audio]
-queue_welcome = "audio/pong/queue_welcome.wav"
+queue_welcome = "audio/pong/glados_queue_welcome.wav"
 # Instead of a position, when only an opponent is missing.
-waiting_for_opponent = "audio/pong/waiting_for_opponent.wav"
+waiting_for_opponent = "audio/pong/glados_waiting_for_opponent.wav"
 # When the match begins: which side the player has, and the keys. Keys count once
 # both players have heard theirs. After an abandoned match, Pong ignores keys for up
 # to 7 seconds, so these should take about as long.
-game_starts_left = "audio/pong/game_starts_left.wav"
-game_starts_right = "audio/pong/game_starts_right.wav"
+game_starts_left = "audio/pong/glados_game_starts_left.wav"
+game_starts_right = "audio/pong/glados_game_starts_right.wav"
 game_music = "audio/Happy H Christmas - Maniacs of Noise.wav"
 # Optional: the other player has left. Then the next match begins, or the player
 # waits for an opponent.
-opponent_left = "audio/pong/opponent_left.wav"
-game_over = "audio/schüss.wav"
+opponent_left = "audio/pong/glados_opponent_left.wav"
+game_over = "audio/schüss_only.wav"
 unavailable = "audio/pong/unavailable.wav"
 
 # The sounds of both games, unless a game sets its own one above.
