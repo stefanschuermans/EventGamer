@@ -182,20 +182,28 @@ void checkNotStarted() {
 
 void checkTimeouts() {
     {
-        // Each player has their own countdown; only their own keys restart it.
+        // Each player has their own countdown. It starts after the announcements, which
+        // may take longer, and only the player's own keys restart it.
         Fixture f;
         FakeClient a, b;
         const auto joined = std::chrono::steady_clock::now();
         attach(f.left(), a);
         attach(f.right(), b);
-        require(expiresAfter(f.timeouts, f.left(), joined, 37) &&
-                    expiresAfter(f.timeouts, f.right(), joined, 37),
-                "Countdowns not started with the match");
-        const auto first = *f.timeouts.deadline(f.right());
+        require(expiresAfter(f.timeouts, f.left(), joined, 60) &&
+                    expiresAfter(f.timeouts, f.right(), joined, 60),
+                "Announcements not limited");
         f.left().audioFinished(starts_left);
+        const auto pressed = std::chrono::steady_clock::now();
+        f.left().keyPressed('2');
+        f.mapper.expectNothing();
+        require(expiresAfter(f.timeouts, f.left(), pressed, 60),
+                "Key started the countdown during the announcements");
+        const auto finished = std::chrono::steady_clock::now();
         f.right().audioFinished(starts_right);
+        require(expiresAfter(f.timeouts, f.left(), finished, 37) &&
+                    expiresAfter(f.timeouts, f.right(), finished, 37),
+                "Countdowns not started after the announcements");
         const auto ready = *f.timeouts.deadline(f.right());
-        require(ready > first, "Countdown must restart after the announcement");
         f.left().keyPressed('2');
         f.mapper.expect("/pong/left/up");
         require(*f.timeouts.deadline(f.right()) == ready && *f.timeouts.deadline(f.left()) > ready,
@@ -204,6 +212,39 @@ void checkTimeouts() {
         f.mapper.expect("/pong/stop");
         require(b.hangups == 1 && a.hangups == 0, "Only the idle player must be hung up");
         require(b.call.result() == CallRecord::Result::game_timeout, "Wrong result for idling");
+        detach(a);
+    }
+    {
+        // An announcement that never finishes, e.g. on hold, does not keep the match.
+        Fixture f;
+        FakeClient a, b;
+        attach(f.left(), a);
+        attach(f.right(), b);
+        f.left().audioFinished(starts_left);
+        f.right().timeoutExpired();
+        f.mapper.expectNothing();
+        require(b.hangups == 1 && b.call.result() == CallRecord::Result::start_timeout,
+                "Stalled announcement must hang up the player");
+        require(a.hangups == 0 && !f.timeouts.deadline(f.left()),
+                "The other player must stay without a countdown");
+        detach(a);
+    }
+    {
+        // Hearing that the opponent left, then the start, is not limited to the countdown.
+        Fixture f;
+        FakeClient a, b, c;
+        f.start(a, b);
+        detach(b);
+        f.mapper.expect("/pong/stop");
+        const auto joined = std::chrono::steady_clock::now();
+        attach(f.right(), c);
+        require(a.played.back() == opponent_left, "Lost opponent not announced");
+        require(expiresAfter(f.timeouts, f.left(), joined, 60), "opponent_left not limited");
+        const auto next = std::chrono::steady_clock::now();
+        f.left().audioFinished(AudioKey::opponent_left);
+        require(expiresAfter(f.timeouts, f.left(), next, 60),
+                "Start after opponent_left not limited");
+        detach(c);
         detach(a);
     }
     {

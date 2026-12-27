@@ -41,8 +41,9 @@ class PongMatch final {
   public:
     enum class Side { left, right };
 
-    // Hangs up on a player who presses no key for this long; 0 turns it off. Each
-    // player has their own countdown.
+    // Hangs up on a player who presses no key for this long, counted from the end of
+    // both start announcements and from every key; 0 turns it off. Each player has
+    // their own countdown.
     PongMatch(GameProtocol &protocol, TimeoutManager &timeout_manager, MapperWatch &mapper_watch,
               unsigned int no_input_timeout_seconds);
     ~PongMatch();
@@ -101,7 +102,8 @@ class PongMatch final {
     void gameOver();
 
     void playStart(Seat &seat);
-    // Starts the player's no-input timeout again, unless it is off.
+    // Starts the player's no-input timeout again, or during the start announcements
+    // their limit, unless the timeout is off.
     void restartTimeout(Seat &seat);
     Seat &seatOn(Side side) { return side == Side::left ? seats_[0] : seats_[1]; }
 

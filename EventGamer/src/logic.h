@@ -26,6 +26,11 @@
 
 namespace eventgamer {
 
+// In every game, this applies instead of the no-input timeout while a start announcement
+// plays: listening costs a player no time, but a call whose audio stalls, e.g. on hold,
+// cannot keep the game. Longer than any reasonable announcement.
+inline constexpr unsigned int start_announcement_limit_seconds = 60;
+
 class Logic {
   public:
     Logic(TimeoutManager &timeout_manager);

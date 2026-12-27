@@ -194,8 +194,10 @@ void PongMatch::playStart(Seat &seat) {
 }
 
 void PongMatch::restartTimeout(Seat &seat) {
-    if (no_input_timeout_seconds_ > 0)
-        timeout_manager_.registerTimeout(seat, no_input_timeout_seconds_);
+    if (no_input_timeout_seconds_ == 0)
+        return;
+    timeout_manager_.registerTimeout(seat, state_ == State::intro ? start_announcement_limit_seconds
+                                                                  : no_input_timeout_seconds_);
 }
 
 } // namespace eventgamer

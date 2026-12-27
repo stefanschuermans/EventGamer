@@ -105,8 +105,8 @@ struct GameConfig {
     GameId id = GameId::snake;
     std::string username;
     std::string password; // Loaded from password_file during configuration parsing.
-    // Hang up on a player who presses no key for this long, counted from becoming
-    // the player and from every key; 0 turns it off.
+    // Hang up on a player who presses no key for this long, counted from the end of
+    // the start announcement and from every key; 0 turns it off.
     unsigned int no_input_timeout_seconds = 20;
     AudioConfig audio;
 };

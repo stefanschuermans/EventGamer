@@ -115,6 +115,8 @@ void GameLogic::audioFinished(AudioKey audio) {
         std::cout << "game ready, waiting for first direction" << std::endl;
         state_ = State::ready;
         record().gameReady();
+        // Listening must not cost the player their time.
+        restartTimeout();
         // Repeats until game over or the end of the call.
         playBackground(AudioKey::game_music);
     } else if (state_ == State::over && audio == AudioKey::game_over) {
@@ -146,8 +148,11 @@ void GameLogic::onGameOver() {
 }
 
 void GameLogic::restartTimeout() {
-    if (no_input_timeout_seconds_ > 0)
-        timeout_manager_.registerTimeout(*this, no_input_timeout_seconds_);
+    if (no_input_timeout_seconds_ == 0)
+        return;
+    timeout_manager_.registerTimeout(*this, state_ == State::intro
+                                                ? start_announcement_limit_seconds
+                                                : no_input_timeout_seconds_);
 }
 
 void GameLogic::sendMessage(const OSCMessage &message) { send_to_game(protocol_, message); }

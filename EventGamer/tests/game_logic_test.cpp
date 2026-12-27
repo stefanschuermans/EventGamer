@@ -148,15 +148,24 @@ int main() {
         }
 
         {
-            // The no-input timeout comes from the config and restarts with every key.
+            // The no-input timeout comes from the config. It starts after the
+            // announcement, which may take longer, and restarts with every key.
             // This logic takes over the OSC replies from the one above.
             GameLogic timed(protocol, timeout_manager, mapper_watch, 37);
             FakeClient player;
             auto before = std::chrono::steady_clock::now();
             attach(timed, player);
-            require(expiresAfter(timeout_manager, timed, before, 37),
-                    "Configured timeout not started for a new player");
+            require(expiresAfter(timeout_manager, timed, before, 60),
+                    "Announcement not limited for a new player");
+            before = std::chrono::steady_clock::now();
+            timed.keyPressed('2');
+            mapper.expectNothing();
+            require(expiresAfter(timeout_manager, timed, before, 60),
+                    "Key started the configured timeout during the announcement");
+            before = std::chrono::steady_clock::now();
             timed.audioFinished(AudioKey::game_starts);
+            require(expiresAfter(timeout_manager, timed, before, 37),
+                    "Configured timeout not started after the announcement");
             before = std::chrono::steady_clock::now();
             timed.keyPressed('2');
             mapper.expect("/snake/up");
@@ -170,12 +179,26 @@ int main() {
         }
 
         {
+            // An announcement that never finishes, e.g. on hold, does not keep the game.
+            GameLogic timed(protocol, timeout_manager, mapper_watch, 37);
+            FakeClient player;
+            attach(timed, player);
+            timed.timeoutExpired();
+            mapper.expectNothing();
+            require(player.hangups == 1 &&
+                        player.call.result() == CallRecord::Result::start_timeout,
+                    "Stalled announcement must hang up the player");
+        }
+
+        {
             // 0 turns the timeout off; the game works as usual.
             GameLogic untimed(protocol, timeout_manager, mapper_watch, 0);
             FakeClient player;
             attach(untimed, player);
             require(!timeout_manager.deadline(untimed), "Timeout started although it is off");
             untimed.audioFinished(AudioKey::game_starts);
+            require(!timeout_manager.deadline(untimed),
+                    "Announcement started the timeout although it is off");
             untimed.keyPressed('4');
             mapper.expect("/snake/left");
             untimed.keyPressed('5');

@@ -32,8 +32,8 @@ struct OSCMessage;
 // The player's side of Snake.
 class GameLogic final : public Logic {
   public:
-    // Hangs up on a player who presses no key for this long, counted from becoming
-    // the player and from every key; 0 turns it off.
+    // Hangs up on a player who presses no key for this long, counted from the end of
+    // the start announcement and from every key; 0 turns it off.
     GameLogic(GameProtocol &protocol, TimeoutManager &timeout_manager, MapperWatch &mapper_watch,
               unsigned int no_input_timeout_seconds);
     ~GameLogic() override;
@@ -59,7 +59,8 @@ class GameLogic final : public Logic {
     };
 
     void onGameOver();
-    // Starts the no-input timeout again, unless it is off.
+    // Starts the no-input timeout again, or during the start announcement its limit,
+    // unless the timeout is off.
     void restartTimeout();
     void sendMessage(const OSCMessage &message);
     void sendUp();

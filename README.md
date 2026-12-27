@@ -31,7 +31,8 @@ for both games:
   - `password_file`: a file with the password on a single line, relative to the config
     file. Keep it out of version control.
   - `no_input_timeout_seconds` (optional, default 20, 0 to 600) hangs up on a player who
-    presses no key for that long, counted from becoming the player and from every key.
+    presses no key for that long, counted from the end of the start announcement (in
+    Pong, of both) and from every key. An announcement may take up to 60 seconds.
     `0` turns it off, e.g. for testing with stand-in players; then a silent player keeps
     the game until they hang up.
 - `[games]`: `start` is the game that is on after the start: `snake`, `pong`, or `none`.
