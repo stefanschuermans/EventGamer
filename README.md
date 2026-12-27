@@ -177,20 +177,26 @@ cmake --build EventGamer/build
 
 With a `[call_log]` section, EventGamer writes one line of JSON per finished call:
 who called which game, how long they waited and played, which keys they pressed, and how the call
-ended. There is one file per day, such as `EventGamer/logs/calls-2026-12-27.jsonl`.
+ended. There is one file per day, such as `EventGamer/logs/40c3/calls-2026-12-27.jsonl`.
 A call belongs to the day it arrived on; restarting continues the same file.
 
 A second daily file, such as `app-2026-12-27.jsonl`, explains quiet times: when
 EventGamer was started, stopped, or crashed, when calls could not reach it, and when
-MadMapper stopped responding. It also records which game was on. Use a separate directory for each running EventGamer.
+MadMapper stopped responding. It also records which game was on.
 [EventGamer/README.md](EventGamer/README.md#call-log-format) explains every field.
+
+Use a separate directory for each configuration, as in `epvpn.toml` and `40c3.toml`. Calls
+do not say which configuration they belong to, so a shared directory mixes the statistics.
+Two running EventGamers must never share one.
 
 Print statistics with Python 3.7 or newer, also while EventGamer is running:
 
 ```sh
-EventGamer/tools/call_report.py EventGamer/logs
-EventGamer/tools/call_report.py EventGamer/logs --since "2026-12-27 18:00" --until "2026-12-28 04:00"
+EventGamer/tools/call_report.py EventGamer/logs/40c3
+EventGamer/tools/call_report.py EventGamer/logs/40c3 --since "2026-12-27 18:00" --until "2026-12-28 04:00"
 ```
+
+Name several directories to combine them.
 
 The logs contain phone numbers. `EventGamer/logs/` is gitignored; if you choose another
 directory, keep it out of version control too. Old files are never deleted.

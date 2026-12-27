@@ -105,6 +105,7 @@ max_missed_checks = 2
 goodbye_fallback_seconds = 10
 
 # Optional log of every call as JSON, one file per day. Contains phone numbers.
-# The directory is relative to this file and created if needed.
+# The directory is relative to this file and created if needed. Every config has its
+# own, so that their statistics are not mixed.
 [call_log]
-directory = "../logs"
+directory = "../logs/40c3"
