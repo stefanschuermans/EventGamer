@@ -5,7 +5,7 @@ server = "hg.eventphone.de"
 # game is on at a time: MadMapper switches with the OSC message /eventgamer/play.
 # This one is on after the start: snake, pong or none.
 [games]
-start = "snake"
+start = "pong"
 
 [snake]
 username = "5808"
