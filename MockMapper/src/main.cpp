@@ -77,7 +77,10 @@ class MockMapper final {
             consecutive_ = 0;
             std::array<char, 128> buffer;
             osc::OutboundPacketStream reply(buffer.data(), buffer.size());
-            reply << osc::BeginMessage("/snake_reply/game_over") << 1.0f << osc::EndMessage;
+            // Each game has its own reply; Pong's messages are the ones below /pong/.
+            const bool pong = std::string_view(message.AddressPattern()).rfind("/pong/", 0) == 0;
+            reply << osc::BeginMessage(pong ? "/pong_reply/game_over" : "/snake_reply/game_over")
+                  << 1.0f << osc::EndMessage;
             osc::ReceivedPacket reply_packet(reply.Data(), static_cast<int>(reply.Size()));
             std::cout << "Sending: " << osc::ReceivedMessage(reply_packet) << std::endl;
             transport_.send(reply.Data(), reply.Size());

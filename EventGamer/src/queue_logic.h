@@ -36,7 +36,9 @@ class TimeoutManager;
 // whose audio stalls, e.g. on hold, is still dropped.
 class QueueLogic final : public Logic {
   public:
-    QueueLogic(TimeoutManager &timeout_manager, const QueueConfig &config);
+    // returning: the caller has just lost their opponent and hears that instead of
+    // the welcome.
+    QueueLogic(TimeoutManager &timeout_manager, const QueueConfig &config, bool returning = false);
     ~QueueLogic() override;
     QueueLogic(const QueueLogic &) = delete;
     QueueLogic &operator=(const QueueLogic &) = delete;
@@ -44,14 +46,15 @@ class QueueLogic final : public Logic {
     void clientAttached() override;
     void clientDetaching() override;
     void audioFinished(AudioKey audio) override;
-    // Before attaching, only remembers the position for the welcome.
+    // Before attaching, only remembers the position for the welcome. At position 0
+    // only an opponent is missing, and the caller hears that instead of a number.
     void setQueuePosition(unsigned int position) override;
     void timeoutExpired() override;
 
   private:
-    // Parts of an announcement: queue_welcome, queue_position, the digits,
-    // queue_press_key, queue_goodbye. The digits are worked out only when they are
-    // reached, so they always say the latest position.
+    // Parts of an announcement: queue_welcome or opponent_left, queue_position or
+    // waiting_for_opponent, the digits, queue_press_key, queue_goodbye. The digits are
+    // worked out only when they are reached, so they always say the latest position.
     enum class Step { welcome, position, digits, press_key, goodbye };
 
     // Replaces the current announcement, if any.
@@ -60,6 +63,7 @@ class QueueLogic final : public Logic {
     void startGoodbye();
 
     QueueConfig config_;
+    const bool returning_;
     unsigned int position_ = 0;
     // Steps of the current announcement still to play, after the current sound.
     std::deque<Step> steps_;
@@ -69,6 +73,8 @@ class QueueLogic final : public Logic {
     bool playing_ = false;
     // The current announcement is a check-in and ends with the key request.
     bool check_in_ = false;
+    // The current announcement has begun to say the position.
+    bool position_begun_ = false;
     // The current announcement has reached its digits.
     bool digits_spoken_ = false;
     // A check-in asked for a key, and none was pressed since.

@@ -22,18 +22,14 @@
 
 #include "config.h"
 
-#include <optional>
-
 namespace eventgamer {
 
 class AppLog;
 
-// Runs on main until a shutdown request, refreshing registration automatically.
-// Finished calls are written to the call log, if one is configured. The app log may
-// be null; errors that end EventGamer are thrown and left to the caller to log.
-void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig &osc,
-             const QueueConfig &queue, const GameConfig &game,
-             const std::optional<CallLogConfig> &call_log_config, AppLog *app_log,
-             bool sip_trace = false);
+// Runs on main until a shutdown request, refreshing registrations automatically.
+// Every game has its own number, but only one of them is on at a time. Finished calls are written
+// to the call log, if one is configured. The app log may be null; errors that end EventGamer are
+// thrown and left to the caller to log.
+void run_sip(const Config &config, AppLog *app_log, bool sip_trace = false);
 
 } // namespace eventgamer

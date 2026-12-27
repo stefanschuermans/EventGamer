@@ -20,10 +20,7 @@
 
 #pragma once
 
-#include "config.h"
 #include "logic.h"
-
-#include <iosfwd>
 
 namespace eventgamer {
 
@@ -32,14 +29,16 @@ class MapperWatch;
 class TimeoutManager;
 struct OSCMessage;
 
+// The player's side of Snake.
 class GameLogic final : public Logic {
   public:
+    // Hangs up on a player who presses no key for this long, counted from becoming
+    // the player and from every key; 0 turns it off.
     GameLogic(GameProtocol &protocol, TimeoutManager &timeout_manager, MapperWatch &mapper_watch,
-              const GameConfig &config);
+              unsigned int no_input_timeout_seconds);
     ~GameLogic() override;
     GameLogic(const GameLogic &) = delete;
     GameLogic &operator=(const GameLogic &) = delete;
-    void messageReceived(const OSCMessage &message);
     void keyPressed(char key) override;
     void clientAttached() override;
     void clientDetaching() override;
@@ -59,7 +58,6 @@ class GameLogic final : public Logic {
         over,      // game-over announcement playing, then hang up
     };
 
-    void dumpMessage(const OSCMessage &message, std::ostream &stream);
     void onGameOver();
     // Starts the no-input timeout again, unless it is off.
     void restartTimeout();

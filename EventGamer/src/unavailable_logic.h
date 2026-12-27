@@ -1,0 +1,51 @@
+/*
+ * EventGamer - telephone controls for Snake in MadMapper.
+ * Copyright (C) 2026 Stefan Schuermans
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#pragma once
+
+#include "logic.h"
+
+#include <chrono>
+
+namespace eventgamer {
+
+// Tells a caller that the game of this number is not on, then hangs up.
+class UnavailableLogic final : public Logic {
+  public:
+    // Hang up after this long, even if the announcement has not finished, e.g.
+    // because the call is on hold. Longer than any reasonable announcement.
+    static constexpr std::chrono::seconds time_limit{60};
+
+    UnavailableLogic(TimeoutManager &timeout_manager, AudioKey announcement);
+    ~UnavailableLogic() override;
+    UnavailableLogic(const UnavailableLogic &) = delete;
+    UnavailableLogic &operator=(const UnavailableLogic &) = delete;
+    void keyPressed(char) override {}
+    void clientAttached() override;
+    void clientDetaching() override {}
+    void audioFinished(AudioKey audio) override;
+    void setQueuePosition(unsigned int) override {}
+    void timeoutExpired() override;
+
+  private:
+    const AudioKey announcement_;
+};
+
+} // namespace eventgamer

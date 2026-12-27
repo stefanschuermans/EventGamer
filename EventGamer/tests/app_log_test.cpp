@@ -93,7 +93,7 @@ void checkNormalRun() {
     const TemporaryDirectory temporary;
     auto log = open(temporary.path);
     const auto file = log.file(evening);
-    log.sipOnline(evening); // before the start: ignored
+    log.sipOnline(GameId::snake, evening); // before the start: ignored
     log.poll(t0, evening);
     require(!fs::exists(log.runningFile()), "Marked as running before the start");
 
@@ -105,23 +105,25 @@ void checkNormalRun() {
     expectFile(log.runningFile(), "2026-12-27T21:15:03.000+01:00");
 
     // Retries and refreshes repeat the same state: logged once.
-    log.sipOffline(0, "Network is \"down\"", evening + 1s);
-    log.sipOffline(503, "Service Unavailable", evening + 2s);
-    log.sipOnline(evening + 3s);
-    log.sipOnline(evening + 4s);
-    log.sipOffline(503, "Service Unavailable", evening + 5s);
+    log.sipOffline(GameId::snake, 0, "Network is \"down\"", evening + 1s);
+    log.sipOffline(GameId::snake, 503, "Service Unavailable", evening + 2s);
+    log.sipOnline(GameId::snake, evening + 3s);
+    log.sipOnline(GameId::snake, evening + 4s);
+    log.sipOffline(GameId::snake, 503, "Service Unavailable", evening + 5s);
     log.mapperSilent(evening + 6s);
     log.mapperResponding(evening + 7s);
     log.stopped("SIGINT", evening + 8s);
     log.failed("too late", evening + 9s);
-    log.sipOnline(evening + 9s);
+    log.sipOnline(GameId::snake, evening + 9s);
     log.poll(t0 + 1h, evening + 1h);
     require(!fs::exists(log.runningFile()), "Still marked as running after the stop");
     const auto first_run =
         line("21:14:03.000", start_details) +
-        line("21:14:04.000", R"("sip_offline", "reason": "Network is \"down\"")") +
-        line("21:14:06.000", R"("sip_online")") +
-        line("21:14:08.000", R"("sip_offline", "code": 503, "reason": "Service Unavailable")") +
+        line("21:14:04.000",
+             R"("sip_offline", "called": "snake", "reason": "Network is \"down\"")") +
+        line("21:14:06.000", R"("sip_online", "called": "snake")") +
+        line("21:14:08.000",
+             R"("sip_offline", "called": "snake", "code": 503, "reason": "Service Unavailable")") +
         line("21:14:09.000", R"("madmapper_silent")") +
         line("21:14:10.000", R"("madmapper_responding")") +
         line("21:14:11.000", R"("stop", "reason": "SIGINT")");
@@ -135,6 +137,30 @@ void checkNormalRun() {
     expectFile(
         file, first_run + line("21:14:13.000", start_details) +
                   line("21:14:14.000", R"("stop", "reason": "error", "error": "SIP error: lost")"));
+}
+
+void checkGames() {
+    const TemporaryDirectory temporary;
+    auto log = open(temporary.path);
+    log.switchedTo(GameId::snake, evening); // before the start: ignored
+    log.started(20, evening, t0);
+    log.switchedTo(GameId::snake, evening);
+    // The numbers go online and offline independently.
+    log.sipOnline(GameId::snake, evening + 1s);
+    log.sipOnline(GameId::pong, evening + 2s);
+    log.sipOffline(GameId::pong, 503, "Service Unavailable", evening + 3s);
+    log.sipOnline(GameId::snake, evening + 4s);
+    log.switchedTo(GameId::pong, evening + 5s);
+    log.switchedTo(std::nullopt, evening + 6s);
+    expectFile(log.file(evening),
+               line("21:14:03.000", start_details) +
+                   line("21:14:03.000", R"("switch", "game": "snake")") +
+                   line("21:14:04.000", R"("sip_online", "called": "snake")") +
+                   line("21:14:05.000", R"("sip_online", "called": "pong")") +
+                   line("21:14:06.000", R"("sip_offline", "called": "pong", "code": 503, )"
+                                        R"("reason": "Service Unavailable")") +
+                   line("21:14:08.000", R"("switch", "game": "pong")") +
+                   line("21:14:09.000", R"("switch", "game": "none")"));
 }
 
 void checkCrash() {
@@ -186,6 +212,7 @@ int main() {
     try {
         useCentralEuropeanTime();
         checkNormalRun();
+        checkGames();
         checkCrash();
         checkProblems();
         std::cout << "App log checks passed\n";

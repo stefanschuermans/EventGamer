@@ -19,6 +19,7 @@
  */
 
 #include "game_protocol.h"
+#include "game_id.h"
 
 #include <osc/OscOutboundPacketStream.h>
 #include <osc/OscReceivedElements.h>
@@ -103,7 +104,8 @@ void GameProtocol::receivePacket(const char *data, std::size_t size, unsigned de
     validate_address(message.address);
     // Game-over is a notification: its payload is intentionally ignored, including
     // OSC argument types that the typed message API does not otherwise expose.
-    if (message.address != "/snake_reply/game_over") {
+    if (message.address != game_over_address(GameId::snake) &&
+        message.address != game_over_address(GameId::pong)) {
         for (auto argument = incoming.ArgumentsBegin(); argument != incoming.ArgumentsEnd();
              ++argument) {
             if (argument->IsInt32())

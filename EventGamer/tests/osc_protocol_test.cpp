@@ -18,6 +18,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include "game_id.h"
 #include "game_protocol.h"
 
 #include <asio.hpp>
@@ -109,6 +110,18 @@ int main(int argc, char **argv) {
         protocol.setHandler("/test/bundle", [&](const OSCMessage &) { ++received; });
         peer.send_to(asio::buffer(bundle.Data(), bundle.Size()), source);
         wait_for(2);
+        // Game over is only a notification: any payload is fine, for every game.
+        for (const auto game : {GameId::snake, GameId::pong}) {
+            std::array<char, 128> reply_buffer;
+            osc::OutboundPacketStream reply(reply_buffer.data(), reply_buffer.size());
+            reply << osc::BeginMessage(game_over_address(game)) << osc::OscNil << osc::EndMessage;
+            protocol.setHandler(game_over_address(game), [&](const OSCMessage &message) {
+                require(message.arguments.empty(), "Game over payload was not ignored");
+                ++received;
+            });
+            peer.send_to(asio::buffer(reply.Data(), reply.Size()), source);
+            wait_for(game == GameId::snake ? 3 : 4);
+        }
         bool rejected = false;
         try {
             protocol.sendMessage({"invalid", {}});

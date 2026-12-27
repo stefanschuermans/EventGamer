@@ -70,7 +70,8 @@ endif()
 
 add_library(eventgamer_osc STATIC
     src/osc_transport.cpp src/osc_transport.h
-    src/game_protocol.cpp src/game_protocol.h
+    src/game_protocol.cpp src/game_protocol.h src/game_id.h
+    src/game_message.cpp src/game_message.h
 )
 target_compile_features(eventgamer_osc PUBLIC cxx_std_17)
 set_target_properties(eventgamer_osc PROPERTIES CXX_EXTENSIONS OFF)
@@ -99,6 +100,9 @@ add_executable(EventGamer
     src/timeout_manager.cpp src/timeout_manager.h
     src/queue_logic.cpp src/queue_logic.h
     src/game_logic.cpp src/game_logic.h
+    src/pong_match.cpp src/pong_match.h
+    src/game_switch.cpp src/game_switch.h
+    src/unavailable_logic.cpp src/unavailable_logic.h
 )
 target_compile_features(EventGamer PRIVATE cxx_std_17)
 add_dependencies(EventGamer eventgamer_version)
@@ -132,6 +136,25 @@ if(BUILD_TESTING)
     target_link_libraries(game_logic_test PRIVATE eventgamer_osc eventgamer_asio eventgamer_oscpack)
     add_test(NAME game_logic COMMAND game_logic_test)
     set_tests_properties(game_logic PROPERTIES TIMEOUT 10)
+    add_executable(pong_match_test tests/pong_match_test.cpp
+        src/pong_match.cpp src/timeout_manager.cpp src/logic.cpp src/call_record.cpp
+        src/mapper_watch.cpp)
+    target_link_libraries(pong_match_test PRIVATE eventgamer_osc eventgamer_asio eventgamer_oscpack)
+    add_test(NAME pong_match COMMAND pong_match_test)
+    set_tests_properties(pong_match PROPERTIES TIMEOUT 10)
+    add_executable(unavailable_logic_test tests/unavailable_logic_test.cpp
+        src/unavailable_logic.cpp src/timeout_manager.cpp src/logic.cpp src/call_record.cpp)
+    target_link_libraries(unavailable_logic_test PRIVATE
+        eventgamer_osc eventgamer_asio eventgamer_oscpack)
+    add_test(NAME unavailable_logic COMMAND unavailable_logic_test)
+    add_executable(game_switch_test tests/game_switch_test.cpp src/game_switch.cpp)
+    target_link_libraries(game_switch_test PRIVATE eventgamer_osc)
+    add_test(NAME game_switch COMMAND game_switch_test)
+    add_executable(config_test tests/config_test.cpp src/config.cpp)
+    target_include_directories(config_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_features(config_test PRIVATE cxx_std_17)
+    target_link_libraries(config_test PRIVATE tomlplusplus::tomlplusplus)
+    add_test(NAME config COMMAND config_test)
     add_executable(queue_logic_test tests/queue_logic_test.cpp
         src/queue_logic.cpp src/timeout_manager.cpp src/logic.cpp src/call_record.cpp)
     target_include_directories(queue_logic_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")

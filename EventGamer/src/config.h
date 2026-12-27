@@ -20,11 +20,14 @@
 
 #pragma once
 
+#include "game_id.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace eventgamer {
 
@@ -32,12 +35,10 @@ enum class AddressFamily { ipv4, ipv6, automatic };
 
 struct SipConfig {
     std::string server;
-    std::string username;
-    std::string password; // Loaded from password_file during configuration parsing.
 };
 
-// In the order a caller hears them. Optional sounds may be missing from
-// AudioConfig::paths.
+// In the order a caller hears them. Optional sounds and those of the other game may
+// be missing from AudioConfig::paths.
 enum class AudioKey {
     queue_welcome,  // optional, once when joining
     queue_position, // "you are at position", before the digits
@@ -51,14 +52,21 @@ enum class AudioKey {
     digit_7,
     digit_8,
     digit_9,
-    queue_press_key, // ends every check-in
-    queue_music,     // optional, while waiting
-    queue_goodbye,   // optional, before hanging up on a silent caller
-    game_starts,
-    game_music, // optional, during the game
+    queue_press_key,      // ends every check-in
+    queue_music,          // optional, while waiting
+    queue_goodbye,        // optional, before hanging up on a silent caller
+    waiting_for_opponent, // Pong: instead of the position when only an opponent is missing
+    game_starts,          // Snake
+    game_starts_left,     // Pong: also says which side the player has
+    game_starts_right,
+    game_music,    // optional, during the game
+    opponent_left, // Pong, optional: before the next match or waiting again
     game_over,
+    unavailable, // the other game is on: which number to call instead
+    no_game,     // no game is on
 };
 
+// All sounds of one game: its own ones, and the shared ones for the rest.
 struct AudioConfig {
     std::map<AudioKey, std::filesystem::path> paths;
 };
@@ -81,11 +89,15 @@ struct QueueConfig {
     unsigned int goodbye_fallback_seconds = 10;
 };
 
-// Optional [game] section; the default applies without it.
+// A [snake] or [pong] section: a game and the phone number to play it.
 struct GameConfig {
+    GameId id = GameId::snake;
+    std::string username;
+    std::string password; // Loaded from password_file during configuration parsing.
     // Hang up on a player who presses no key for this long, counted from becoming
     // the player and from every key; 0 turns it off.
     unsigned int no_input_timeout_seconds = 20;
+    AudioConfig audio;
 };
 
 struct CallLogConfig {
@@ -94,10 +106,10 @@ struct CallLogConfig {
 
 struct Config {
     SipConfig sip;
-    AudioConfig audio;
+    std::vector<GameConfig> games; // at least one, and each game at most once
+    std::optional<GameId> start;   // the game that is on after the start, if any
     OscConfig osc;
     QueueConfig queue;
-    GameConfig game;
     std::optional<CallLogConfig> call_log; // calls are not logged without it
 };
 

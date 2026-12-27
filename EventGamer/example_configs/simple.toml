@@ -1,8 +1,14 @@
 [sip]
 server = "fritz.box"
+
+# One game and its phone number. A second one, [pong], can be added; see epvpn.toml.
+[snake]
 username = "sipphonetest"
-# Relative to this config file. Copy sip-password.txt.example and edit it.
+# Relative to this config file: a text file with only the password in it.
 password_file = "sipphonetest_password.txt"
+# Optional; this is the default. 0 turns the timeout off, e.g. for testing with
+# stand-in players who cannot keep pressing keys.
+# no_input_timeout_seconds = 20
 
 [audio]
 # Relative paths are resolved against this configuration file's directory.
@@ -34,6 +40,8 @@ game_starts = "audio/game_starts.wav"
 # game_music = "audio/game_music.wav"
 # Played after MadMapper reports game over; then EventGamer hangs up.
 game_over = "audio/game_over.wav"
+# Played while no game is on; then EventGamer hangs up.
+no_game = "audio/no_game.wav"
 
 [osc]
 address_family = "ipv4"
@@ -47,11 +55,6 @@ remote_port = 9001
 # check_interval_seconds = 20
 # max_missed_checks = 3
 # goodbye_fallback_seconds = 10
-
-# Optional game timing; this is the default. 0 turns the timeout off, e.g. for
-# testing with stand-in players who cannot keep pressing keys.
-# [game]
-# no_input_timeout_seconds = 20
 
 # Optional log of every call as JSON, one file per day. Contains phone numbers.
 # The directory is relative to this file and created if needed.

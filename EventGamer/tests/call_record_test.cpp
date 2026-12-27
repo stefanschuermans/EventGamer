@@ -219,6 +219,77 @@ void checkResults() {
     }
 }
 
+// Pong: matches that end because the opponent left, all within one call.
+void checkSeveralMatches() {
+    auto record = playing(); // since 60 s, ready at 65 s, playing from 67 s
+    record.setCalled(GameId::pong);
+    record.directionSent(CallRecord::Direction::up);
+    record.opponentLeft(t0 + 77s);
+    {
+        auto left = record;
+        left.ended(t0 + 90s);
+        require(left.result() == Result::opponent_left, "Hang-up after the opponent left");
+        require(left.playDuration() == 10s, "Playing time must end when the opponent leaves");
+    }
+    {
+        // Back in the queue, or in a match that never began.
+        auto silent = record;
+        silent.timedOut();
+        silent.ended(t0 + 200s);
+        require(silent.result() == Result::opponent_left, "Timeout after the opponent left");
+    }
+    record.becamePlayer(t0 + 100s);
+    record.gameReady(t0 + 110s);
+    record.opponentLeft(t0 + 112s); // before the first key
+    record.becamePlayer(t0 + 120s);
+    record.gameReady(t0 + 125s);
+    record.gameStarted(t0 + 130s);
+    record.directionSent(CallRecord::Direction::down);
+    {
+        auto left = record;
+        left.ended(t0 + 135s);
+        require(left.result() == Result::left_game, "Hang-up in a later match");
+        require(left.playDuration() == 15s, "Unfinished later match not added");
+    }
+    record.gameOver(t0 + 150s);
+    record.ended(t0 + 155s);
+    require(record.result() == Result::game_over, "Later match played to the end");
+    require(record.waitDuration() == 60s, "Waiting must end with the first match");
+    require(record.firstKeyDelay() == 2s, "First key must be the one of the first match");
+    require(record.playDuration() == 30s, "Playing times of all matches must add up");
+    require(record.game()->up == 1 && record.game()->down == 1 &&
+                record.game()->opponents_left == 2,
+            "Counts of all matches must add up");
+}
+
+void checkUnavailable() {
+    {
+        CallRecord record({"4502", ""}, {}, t0);
+        record.gameUnavailable(t0);
+        record.ended(t0 + 8s);
+        require(record.result() == Result::unavailable, "Call to a game that is not on");
+        require(record.callDuration() == 8s && !record.queue() && !record.game(),
+                "Such a caller neither waits nor plays");
+    }
+    {
+        auto record = playing();
+        record.gameUnavailable(t0 + 80s);
+        record.opponentLeft(t0 + 80s); // the match ends for both, nobody left
+        record.ended(t0 + 90s);
+        require(record.result() == Result::unavailable, "Game switched off while playing");
+        require(record.playDuration() == 13s, "Playing time must end with the switch");
+        require(record.game()->opponents_left == 0, "Switching off counted as a leaving opponent");
+    }
+    {
+        auto record = playing();
+        record.gameOver(t0 + 70s);
+        record.gameUnavailable(t0 + 71s);
+        record.ended(t0 + 80s);
+        require(record.result() == Result::game_over && record.playDuration() == 3s,
+                "Switching off after the game must not change it");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -226,6 +297,8 @@ int main() {
         checkCallers();
         checkFullGame();
         checkResults();
+        checkSeveralMatches();
+        checkUnavailable();
         std::cout << "Call record checks passed\n";
         return 0;
     } catch (const std::exception &error) {

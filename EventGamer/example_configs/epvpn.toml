@@ -1,0 +1,98 @@
+[sip]
+server = "hg.eventphone.de"
+
+# Every game has its own phone number, and both numbers always answer. Only one
+# game is on at a time: MadMapper switches with the OSC message /eventgamer/play.
+# This one is on after the start: snake, pong or none.
+[games]
+start = "snake"
+
+[snake]
+username = "5808"
+# Relative to this config file: a text file with only the password in it.
+password_file = "epvpn-snake_password.txt"
+# Hang up on a player who presses no key for this long. 20 is the default; 0 turns
+# it off, e.g. for testing with stand-in players who cannot keep pressing keys.
+no_input_timeout_seconds = 20
+
+# The sounds of Snake. Every sound of the [audio] section below can also be set
+# here, and is then used instead of the shared one.
+[snake.audio]
+# Optional: played once when a caller has to wait, before their position.
+queue_welcome = "audio/welcome_to_queue.wav"
+# Played when the caller's turn comes; directions count once it has finished.
+game_starts = "audio/game_starts.wav"
+# Optional background music, repeated from the end of game_starts until game_over.
+game_music = "audio/Happy H Christmas - Maniacs of Noise.wav"
+# Played after MadMapper reports game over; then EventGamer hangs up.
+game_over = "audio/schüss.wav"
+# Snake is not on, but Pong is: which number to call instead. Then EventGamer
+# hangs up.
+unavailable = "audio/snake/unavailable.wav"
+
+[pong]
+username = "5807"
+password_file = "epvpn-pong_password.txt"
+# Every player has their own countdown. Keep Pong's End/Idle Time in MadMapper
+# longer than this, or it ends the match for both players first.
+no_input_timeout_seconds = 20
+
+[pong.audio]
+queue_welcome = "audio/pong/queue_welcome.wav"
+# Instead of a position, when only an opponent is missing.
+waiting_for_opponent = "audio/pong/waiting_for_opponent.wav"
+# When the match begins: which side the player has, and the keys. Keys count once
+# both players have heard theirs. After an abandoned match, Pong ignores keys for up
+# to 7 seconds, so these should take about as long.
+game_starts_left = "audio/pong/game_starts_left.wav"
+game_starts_right = "audio/pong/game_starts_right.wav"
+game_music = "audio/Happy H Christmas - Maniacs of Noise.wav"
+# Optional: the other player has left. Then the next match begins, or the player
+# waits for an opponent.
+opponent_left = "audio/pong/opponent_left.wav"
+game_over = "audio/schüss.wav"
+unavailable = "audio/pong/unavailable.wav"
+
+# The sounds of both games, unless a game sets its own one above.
+[audio]
+# Relative paths are resolved against this configuration file's directory.
+# Without an optional sound, that part is silent.
+# "You are at position", before the digits of every position announcement.
+queue_position = "audio/you_are_at_queue_position.wav"
+# The digits of the position, e.g. 1 then 2 for position 12.
+digit_0 = "audio/digit_0.wav"
+digit_1 = "audio/digit_1.wav"
+digit_2 = "audio/digit_2.wav"
+digit_3 = "audio/digit_3.wav"
+digit_4 = "audio/digit_4.wav"
+digit_5 = "audio/digit_5.wav"
+digit_6 = "audio/digit_6.wav"
+digit_7 = "audio/digit_7.wav"
+digit_8 = "audio/digit_8.wav"
+digit_9 = "audio/digit_9.wav"
+# Ends every check-in: asks the caller to press any key.
+queue_press_key = "audio/queue_press_key.wav"
+# Optional background music while waiting.
+queue_music = "audio/ikoliks_aj-hotel-elevator-music-332339.wav"
+# Optional: played before hanging up on a caller who stopped answering.
+queue_goodbye = "audio/schüss_only.wav"
+# No game is on. Then EventGamer hangs up.
+no_game = "audio/no_game.wav"
+
+[osc]
+address_family = "ipv4"
+bind_host = "127.0.0.1"
+bind_port = 9001
+remote_host = "127.0.0.1"
+remote_port = 8011
+
+# Optional queue timing, for both games
+[queue]
+check_interval_seconds = 30
+max_missed_checks = 2
+goodbye_fallback_seconds = 10
+
+# Optional log of every call as JSON, one file per day. Contains phone numbers.
+# The directory is relative to this file and created if needed.
+[call_log]
+directory = "../logs"

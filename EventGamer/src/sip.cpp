@@ -24,19 +24,25 @@
 #include "call_log.h"
 #include "game_logic.h"
 #include "game_protocol.h"
+#include "game_switch.h"
 #include "mapper_watch.h"
 #include "osc_transport.h"
+#include "pong_match.h"
 #include "queue_logic.h"
 #include "registration_retry.h"
 #include "shutdown.h"
 #include "timeout_manager.h"
+#include "unavailable_logic.h"
 
 #include <pjsua2.hpp>
 
 #include <algorithm>
+#include <filesystem>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -45,16 +51,18 @@
 namespace eventgamer {
 namespace {
 
+// The phone number of one game, with its own registration, calls and queue.
 class SipAccount final : public pj::Account {
   public:
     // server is only used in messages. Both logs may be null.
-    SipAccount(std::string server, const AudioConfig &audio, const QueueConfig &queue,
-               std::shared_ptr<GameLogic> game_logic, TimeoutManager &timeout_manager,
-               CallLog *call_log, AppLog *app_log)
-        : server_(std::move(server)), audio_config_(audio),
-          queue_(std::move(game_logic),
-                 [&timeout_manager, queue]() {
-                     return std::make_shared<QueueLogic>(timeout_manager, queue);
+    SipAccount(std::string server, const GameConfig &game, const QueueConfig &queue,
+               CallQueue::Seats seats, TimeoutManager &timeout_manager, CallLog *call_log,
+               AppLog *app_log)
+        : server_(std::move(server)), game_(game.id), audio_config_(game.audio),
+          timeout_manager_(timeout_manager),
+          queue_(std::move(seats),
+                 [&timeout_manager, queue](bool returning) {
+                     return std::make_shared<QueueLogic>(timeout_manager, queue, returning);
                  }),
           call_log_(call_log), app_log_(app_log) {}
 
@@ -62,9 +70,12 @@ class SipAccount final : public pj::Account {
         queue_.clear();
         // Detach logic while the OSC transport is still alive so the current
         // game receives its stop message, including during exception unwinding.
+        // Complete every record first: a player leaving ends the match of another.
         for (const auto &call : calls_) {
             call->record().shutDown();
             call->record().ended();
+        }
+        for (const auto &call : calls_) {
             try {
                 call->setLogic(nullptr);
             } catch (const std::exception &error) {
@@ -76,6 +87,20 @@ class SipAccount final : public pj::Account {
         // Destroy remaining calls while their account and endpoint are alive.
         calls_.clear();
         shutdown();
+    }
+
+    // Tells the account which game is on. If it is not this one, the running game
+    // ends, and every caller, also of later calls, hears why and is hung up.
+    void switch_to(const std::optional<GameId> &game_on) {
+        if (game_on == game_) {
+            closed_.reset();
+            return;
+        }
+        closed_ = game_on ? AudioKey::unavailable : AudioKey::no_game;
+        // Complete every record first, as in the destructor.
+        for (const auto &call : calls_)
+            call->record().gameUnavailable();
+        queue_.dismiss([this]() { return make_unavailable_logic(); });
     }
 
     // Runs on every pass of the main loop. The queue drops a call as soon as it
@@ -102,15 +127,20 @@ class SipAccount final : public pj::Account {
     }
 
     void onIncomingCall(pj::OnIncomingCallParam &parameter) override {
-        std::cout << "Incoming SIP call " << parameter.callId << std::endl;
+        std::cout << "Incoming SIP call " << parameter.callId << " for " << name_of(game_)
+                  << std::endl;
         try {
             auto call = std::make_unique<ActiveCall>(*this, parameter.callId, audio_config_);
             call->startRecord();
+            call->record().setCalled(game_);
             auto &active = *call;
             // Incoming callbacks and answers run serially on main. Queue before
             // answer(), which may itself invoke call callbacks synchronously.
             calls_.push_back(std::move(call));
-            queue_.add(active);
+            if (closed_)
+                active.setLogic(make_unavailable_logic());
+            else
+                queue_.add(active);
             active.accept();
         } catch (const pj::Error &error) {
             std::cerr << "Cannot accept incoming call: " << error.info() << std::endl;
@@ -154,7 +184,7 @@ class SipAccount final : public pj::Account {
                                     parameter.reason, parameter.status);
                 return;
             }
-            std::cout << "SIP registration: " << parameter.code;
+            std::cout << "SIP registration for " << name_of(game_) << ": " << parameter.code;
             if (!parameter.reason.empty())
                 std::cout << ' ' << parameter.reason;
             std::cout << (info.regIsActive ? " (registered)" : " (not registered)");
@@ -164,7 +194,7 @@ class SipAccount final : public pj::Account {
             if (info.regIsActive) {
                 registration_retry_.succeeded();
                 if (app_log_)
-                    app_log_->sipOnline();
+                    app_log_->sipOnline(game_);
             }
         } catch (const pj::Error &error) {
             std::cerr << "Cannot read SIP registration state: " << error.info() << std::endl;
@@ -192,7 +222,7 @@ class SipAccount final : public pj::Account {
         } else if (reason.empty()) {
             reason = error;
         }
-        std::cerr << "SIP registration failed: ";
+        std::cerr << "SIP registration for " << name_of(game_) << " failed: ";
         if (code != 0)
             std::cerr << code << ' ';
         std::cerr << reason;
@@ -200,7 +230,11 @@ class SipAccount final : public pj::Account {
             std::cerr << ": " << error;
         std::cerr << ". Retrying in " << delay.count() << " s" << std::endl;
         if (app_log_)
-            app_log_->sipOffline(code, reason);
+            app_log_->sipOffline(game_, code, reason);
+    }
+
+    std::shared_ptr<Logic> make_unavailable_logic() const {
+        return std::make_shared<UnavailableLogic>(timeout_manager_, *closed_);
     }
 
     void log_call(ActiveCall &call) {
@@ -219,7 +253,11 @@ class SipAccount final : public pj::Account {
     }
 
     std::string server_;
+    const GameId game_;
     AudioConfig audio_config_;
+    TimeoutManager &timeout_manager_;
+    // Set while this game is not on: what callers hear instead.
+    std::optional<AudioKey> closed_;
     CallQueue queue_;
     CallLog *call_log_;
     AppLog *app_log_;
@@ -229,10 +267,14 @@ class SipAccount final : public pj::Account {
     std::vector<std::unique_ptr<ActiveCall>> calls_;
 };
 
-// Declared before the account so the account is destroyed before the endpoint.
+// Declared before the accounts so they are destroyed before the endpoint.
 class DiagnosticEndpoint final : public pj::Endpoint {
   public:
-    explicit DiagnosticEndpoint(CallLog *call_log) : call_log_(call_log) {}
+    DiagnosticEndpoint(CallLog *call_log, const std::vector<GameConfig> &games)
+        : call_log_(call_log) {
+        for (const auto &game : games)
+            numbers_.emplace(game.username, game.id);
+    }
 
     void onRejectedIncomingCall(pj::OnRejectedIncomingCallParam &parameter) override {
         std::cerr << "Incoming SIP call rejected by PJSIP: " << parameter.statusCode << " "
@@ -240,6 +282,9 @@ class DiagnosticEndpoint final : public pj::Endpoint {
         // Without a free line PJSIP answers busy and onIncomingCall() never runs.
         if (call_log_ && parameter.callId == PJSUA_INVALID_ID) {
             CallRecord record(parse_caller(parameter.remoteInfo));
+            const auto called = numbers_.find(parse_caller(parameter.localInfo).number);
+            if (called != numbers_.end())
+                record.setCalled(called->second);
             record.turnedAway();
             call_log_->write(record);
         }
@@ -247,13 +292,17 @@ class DiagnosticEndpoint final : public pj::Endpoint {
 
   private:
     CallLog *call_log_;
+    std::map<std::string, GameId> numbers_;
 };
 
 class SipEndpoint final {
   public:
     DiagnosticEndpoint endpoint;
 
-    explicit SipEndpoint(CallLog *call_log) : endpoint(call_log) { endpoint.libCreate(); }
+    SipEndpoint(CallLog *call_log, const std::vector<GameConfig> &games)
+        : endpoint(call_log, games) {
+        endpoint.libCreate();
+    }
     ~SipEndpoint() {
         try {
             endpoint.libDestroy();
@@ -278,32 +327,58 @@ void report_mapper_change(MapperWatch::Change change, AppLog *app_log) {
     }
 }
 
+CallQueue::Seats make_seats(const GameConfig &game, GameProtocol &protocol,
+                            TimeoutManager &timeout_manager, MapperWatch &mapper_watch) {
+    if (game.id == GameId::pong) {
+        const auto match = std::make_shared<PongMatch>(protocol, timeout_manager, mapper_watch,
+                                                       game.no_input_timeout_seconds);
+        return {PongMatch::seats(match), [match]() { return match->open(); }};
+    }
+    return {{std::make_shared<GameLogic>(protocol, timeout_manager, mapper_watch,
+                                         game.no_input_timeout_seconds)}};
+}
+
+pj::AccountConfig make_account_config(const std::string &server, const GameConfig &game) {
+    pj::AccountConfig account_config;
+    account_config.idUri = "sip:" + game.username + "@" + server;
+    account_config.regConfig.registrarUri = "sip:" + server;
+    // The main loop sends the first REGISTER and every retry, see
+    // retry_registration_if_due(); PJSIP only refreshes a registration.
+    account_config.regConfig.registerOnAdd = false;
+    account_config.regConfig.retryIntervalSec = 0;
+    account_config.regConfig.unregWaitMsec = 2000;
+    account_config.sipConfig.authCreds.emplace_back("digest", "*", game.username, 0, game.password);
+    return account_config;
+}
+
 } // namespace
 
-void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig &osc,
-             const QueueConfig &queue, const GameConfig &game,
-             const std::optional<CallLogConfig> &call_log_config, AppLog *app_log, bool sip_trace) {
+void run_sip(const Config &config, AppLog *app_log, bool sip_trace) {
     // Keep URI construction unambiguous until separate domain/proxy settings exist.
-    if (config.server.find_first_of(" \t\r\n@;/<>?#") != std::string::npos ||
-        config.server.find("://") != std::string::npos || config.server.rfind("sip:", 0) == 0 ||
-        config.server.rfind("sips:", 0) == 0) {
+    const auto &server = config.sip.server;
+    if (server.find_first_of(" \t\r\n@;/<>?#") != std::string::npos ||
+        server.find("://") != std::string::npos || server.rfind("sip:", 0) == 0 ||
+        server.rfind("sips:", 0) == 0) {
         throw std::runtime_error("sip.server must be a hostname or IP address with optional port, "
                                  "without a SIP URI prefix");
     }
-    if (config.username.find_first_of(" \t\r\n@:/;<>?#") != std::string::npos) {
-        throw std::runtime_error(
-            "sip.username must be a SIP user name without a domain or URI prefix");
+    for (const auto &game : config.games) {
+        if (game.username.find_first_of(" \t\r\n@:/;<>?#") != std::string::npos) {
+            throw std::runtime_error(std::string{name_of(game.id)} +
+                                     ".username must be a SIP user name without a domain or URI "
+                                     "prefix");
+        }
     }
 
-    // Declared first, so it outlives the endpoint and account that write to it.
+    // Declared first, so it outlives the endpoint and accounts that write to it.
     std::optional<CallLog> call_log;
-    if (call_log_config) {
-        call_log.emplace(call_log_config->directory);
-        std::cout << "Logging calls to " << call_log_config->directory.u8string() << std::endl;
+    if (config.call_log) {
+        call_log.emplace(config.call_log->directory);
+        std::cout << "Logging calls to " << config.call_log->directory.u8string() << std::endl;
     }
     CallLog *const call_log_pointer = call_log ? &*call_log : nullptr;
 
-    SipEndpoint runtime(call_log_pointer);
+    SipEndpoint runtime(call_log_pointer, config.games);
     auto &endpoint = runtime.endpoint;
     pj::EpConfig endpoint_config;
     endpoint_config.uaConfig.threadCnt = 0;
@@ -317,11 +392,14 @@ void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig 
     endpoint.libInit(endpoint_config);
     // The limit is compiled into PJSIP, see build_pjsua2.sh.
     std::cout << "Accepting up to " << endpoint_config.uaConfig.maxCalls
-              << " simultaneous calls, including the player." << std::endl;
-    if (game.no_input_timeout_seconds == 0) {
-        std::cerr << "Warning: the game's no-input timeout is off; a player who stops "
-                     "pressing keys keeps the game until they hang up."
-                  << std::endl;
+              << " simultaneous calls, including the players." << std::endl;
+    for (const auto &game : config.games) {
+        if (game.no_input_timeout_seconds == 0) {
+            std::cerr << "Warning: the no-input timeout of " << name_of(game.id)
+                      << " is off; a player who stops pressing keys keeps the game until they "
+                         "hang up."
+                      << std::endl;
+        }
     }
 
     pj::TransportConfig transport;
@@ -336,7 +414,12 @@ void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig 
     // instead of ending the program when it is first played during a call.
     // Uses the C API: pj::AudioMediaPlayer's destructor removes its conference
     // port twice, which logs a harmless "Remove port ... failed" per file.
-    for (const auto &[key, path] : audio.paths) {
+    std::set<std::filesystem::path> sounds;
+    for (const auto &game : config.games) {
+        for (const auto &[key, path] : game.audio.paths)
+            sounds.insert(path);
+    }
+    for (const auto &path : sounds) {
         const auto file = path.u8string();
         pj_str_t name = pj_str(const_cast<char *>(file.c_str()));
         pjsua_player_id player;
@@ -348,39 +431,59 @@ void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig 
         pjsua_player_destroy(player);
     }
 
-    OSCTransport osc_transport(osc);
+    OSCTransport osc_transport(config.osc);
     GameProtocol game_protocol(osc_transport);
     TimeoutManager timeout_manager;
     MapperWatch mapper_watch;
-    auto game_logic =
-        std::make_shared<GameLogic>(game_protocol, timeout_manager, mapper_watch, game);
-    SipAccount account(config.server, audio, queue, game_logic, timeout_manager, call_log_pointer,
-                       app_log);
-    pj::AccountConfig account_config;
-    account_config.idUri = "sip:" + config.username + "@" + config.server;
-    account_config.regConfig.registrarUri = "sip:" + config.server;
-    // The main loop sends the first REGISTER and every retry, see
-    // retry_registration_if_due(); PJSIP only refreshes a registration.
-    account_config.regConfig.registerOnAdd = false;
-    account_config.regConfig.retryIntervalSec = 0;
-    account_config.regConfig.unregWaitMsec = 2000;
-    account_config.sipConfig.authCreds.emplace_back("digest", "*", config.username, 0,
-                                                    config.password);
+    std::vector<GameId> games;
+    for (const auto &game : config.games)
+        games.push_back(game.id);
+    GameSwitch game_switch(games, config.start);
+    // Every account is destroyed before the objects above.
+    std::vector<std::unique_ptr<SipAccount>> accounts;
+    for (const auto &game : config.games) {
+        accounts.push_back(std::make_unique<SipAccount>(
+            server, game, config.queue,
+            make_seats(game, game_protocol, timeout_manager, mapper_watch), timeout_manager,
+            call_log_pointer, app_log));
+        accounts.back()->switch_to(game_switch.game());
+    }
     if (shutdown_requested()) {
         return;
     }
-    account.create(account_config);
+    // PJSIP finds the account of an incoming call by the number that was called.
+    for (std::size_t index = 0; index < accounts.size(); ++index) {
+        const auto &game = config.games[index];
+        accounts[index]->create(make_account_config(server, game));
+        std::cout << "The number for " << name_of(game.id) << " is " << game.username << std::endl;
+    }
     std::cout << "SIP started; waiting for registration and shutdown events." << std::endl;
-    if (app_log)
+    std::cout << "Game that is on: " << name_of(game_switch.game()) << std::endl;
+    if (app_log) {
         app_log->started(endpoint_config.uaConfig.maxCalls);
+        app_log->switchedTo(game_switch.game());
+    }
+    game_protocol.setHandler(GameSwitch::address, [&](const OSCMessage &message) {
+        if (!game_switch.receive(message))
+            return;
+        std::cout << "Switching to: " << name_of(game_switch.game()) << std::endl;
+        for (const auto &account : accounts)
+            account->switch_to(game_switch.game());
+        // Its scene is gone, so the previous game may not answer the stop.
+        mapper_watch.stopWaiting();
+        if (app_log)
+            app_log->switchedTo(game_switch.game());
+    });
 
     while (!shutdown_requested()) {
         const int result = endpoint.libHandleEvents(10);
         game_protocol.poll();
         timeout_manager.tick();
-        account.retry_registration_if_due();
-        account.update_calls();
-        account.process_audio_events();
+        for (const auto &account : accounts) {
+            account->retry_registration_if_due();
+            account->update_calls();
+            account->process_audio_events();
+        }
         if (const auto change = mapper_watch.poll())
             report_mapper_change(*change, app_log);
         if (app_log)
@@ -394,7 +497,7 @@ void run_sip(const SipConfig &config, const AudioConfig &audio, const OscConfig 
     // may lose patience and kill it, which is no crash.
     if (app_log)
         app_log->stopped(shutdown_reason());
-    // Account destruction initiates unregistration; libDestroy waits for it.
+    // Destroying the accounts initiates unregistration; libDestroy waits for it.
 }
 
 } // namespace eventgamer

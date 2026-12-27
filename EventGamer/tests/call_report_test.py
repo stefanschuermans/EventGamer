@@ -176,6 +176,60 @@ class CallReportTest(unittest.TestCase):
         self.expect(output, "MadMapper not responding", "never")
         self.assertIn("No calls found.", output)
 
+    def test_two_numbers(self):
+        def pong(*arguments, **details):
+            return {**call(*arguments, **details), "called": "pong"}
+
+        self.write("calls-2026-12-27.jsonl", [
+            {**FIRST_DAY[0], "called": "snake"},
+            # A waits for B. After B has left, A plays C to the end.
+            pong("2026-12-27T23:00:00.000+01:00", "1111", "A", "game_over", 200.0, 0, 30.0, 0,
+                 game(100.0, 2.0, up=6, down=4, opponents_left=1)),
+            pong("2026-12-27T23:00:30.000+01:00", "2222", "B", "left_game", 50.0, 1, 0.012, 0,
+                 game(40.0, 3.0, up=5, opponents_left=0)),
+            pong("2026-12-27T23:01:20.000+01:00", "3333", "C", "game_over", 80.0, 1, 0.01, 0,
+                 game(60.0, 1.0, down=5, opponents_left=0)),
+            pong("2026-12-27T23:10:00.000+01:00", "4444", "D", "opponent_left", 60.0, 0, 5.0, 0,
+                 game(opponents_left=1)),
+            pong("2026-12-27T22:00:00.000+01:00", "5555", "", "unavailable", 9.0),
+        ])
+        # Without a queue, as for a call that was told so at once.
+        self.write("calls-2026-12-28.jsonl", [
+            {"start": "2026-12-28T00:00:00.000+01:00", "caller": "5555", "name": "",
+             "called": "snake", "result": "unavailable", "call_s": 8.0}])
+        self.write("app-2026-12-27.jsonl", [
+            event("2026-12-27T22:00:00.000+01:00", "start"),
+            event("2026-12-27T22:00:00.000+01:00", "switch", game="snake"),
+            event("2026-12-27T22:00:01.000+01:00", "sip_online", called="snake"),
+            event("2026-12-27T22:00:01.000+01:00", "sip_online", called="pong"),
+            event("2026-12-27T22:50:00.000+01:00", "switch", game="pong"),
+            event("2026-12-27T23:30:00.000+01:00", "sip_offline", called="pong", code=503,
+                  reason="Unavailable"),
+            # The other number does not end this outage.
+            event("2026-12-27T23:31:00.000+01:00", "sip_offline", called="snake", reason="DNS"),
+            event("2026-12-27T23:32:00.000+01:00", "sip_online", called="snake"),
+            event("2026-12-27T23:40:00.000+01:00", "sip_online", called="pong"),
+            event("2026-12-28T00:40:00.000+01:00", "stop", reason="SIGINT"),
+        ])
+        result = self.report(self.logs)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        output = result.stdout
+        self.expect(output, "Snake", "2      1  ############")
+        self.expect(output, "Pong", "5      3  ##############################")
+        # 80 s of Snake and matches of 40 s and 60 s, which both players logged.
+        self.expect(output, "Total playing time", "3:00 min")
+        self.expect(output, "2   29%", "game was not on, or was switched off")
+        self.expect(output, "1   14%", "opponent left, no other match after that")
+        self.expect(output, "Had to wait", "2 callers")
+        self.assertNotIn("Gave up waiting", output)
+        self.expect(output, "Game length", "1:20 min median, 1:20 min longest")
+        self.expect(output, "Game length", "1:00 min median, 1:40 min longest")
+        self.expect(output, "Reached the game", "1 caller")
+        self.expect(output, "Reached the game", "4 callers")
+        self.expect(output, "Matches the opponent left", "2 matches")
+        self.expect(output, "No phone connection Snake", "1 time, 1:00 min in total")
+        self.expect(output, "No phone connection Pong", "1 time, 10:00 min in total")
+
     def test_crash_after_last_sign_of_life(self):
         self.write("app-2026-12-27.jsonl", [
             event("2026-12-27T21:00:00.000+01:00", "start"),

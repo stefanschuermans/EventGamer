@@ -2,8 +2,7 @@
 
 C++17 application with TOML configuration parsing and PJSUA2 SIP registration.
 Incoming calls are answered automatically. Audio plays only when explicitly requested.
-OSC UDP transport and typed message dispatch are implemented; game command addresses
-and MadMapper-specific behavior remain to be defined.
+The games, Snake and Pong, run in MadMapper and are controlled by OSC over UDP.
 
 Build from the repository root with CMake 3.20+, Ninja, Git, and a C++17 compiler:
 
@@ -11,8 +10,7 @@ Build from the repository root with CMake 3.20+, Ninja, Git, and a C++17 compile
 ./build_pjsua2.sh
 cmake -S EventGamer -B EventGamer/build -G Ninja
 cmake --build EventGamer/build
-cp EventGamer/example_configs/sip-password.txt.example EventGamer/example_configs/sip-password.txt
-# Edit sip-password.txt to contain your SIP password before running.
+# Put your SIP password into EventGamer/example_configs/sipphonetest_password.txt before running.
 ./EventGamer/build/EventGamer EventGamer/example_configs/simple.toml
 ```
 
@@ -45,33 +43,42 @@ provide a local checkout using CMake's
 `-DFETCHCONTENT_SOURCE_DIR_TOMLPLUSPLUS=/path/to/tomlplusplus` option.
 
 All settings shown in `example_configs/simple.toml` are required, except the
-commented-out ones: the optional sounds `audio.queue_welcome`, `audio.queue_music`,
-`audio.queue_goodbye`, and `audio.game_music` (silent if omitted), the `[queue]`
-and `[game]` sections (defaults apply), and the `[call_log]` section (calls are
-not logged if omitted). Unknown keys
+commented-out ones: the optional sounds `queue_welcome`, `queue_music`,
+`queue_goodbye`, and `game_music` (silent if omitted), `no_input_timeout_seconds` and
+the `[queue]` section (defaults apply), and the `[call_log]` section (calls are not
+logged if omitted). `epvpn.toml` shows a configuration with both games. There must be a
+`[snake]` or a `[pong]` section, or both with different usernames; with both,
+`games.start` is required.
+
+A sound is looked up in the `audio` table of the game first, then in `[audio]`. If a
+required one is in neither, EventGamer names it and stops. Besides the sounds in
+`simple.toml`, Pong needs `game_starts_left`, `game_starts_right`, and
+`waiting_for_opponent`, not `game_starts`, and may have `opponent_left`. With two games,
+each needs `unavailable`. A game's own table must not contain sounds of the other game;
+`[audio]` may contain any. Unknown keys
 are rejected. `osc.address_family` accepts exactly `ipv4`, `ipv6`, or `auto`;
 both ports must be integers from 1 to 65535. Audio paths are resolved relative
 to the configuration file. Every audio file is opened once at startup, so a
 missing or unsupported WAV file stops EventGamer before it registers with the SIP
 server. Keep actual passwords out of version control.
 
-`sip.password_file` is required and must be a relative path, resolved against
+`password_file` is required for each game and must be a relative path, resolved against
 the TOML file's directory. Its text file contains one nonempty password line.
 An optional final LF or CRLF is removed; spaces are preserved. Empty, unreadable,
 or multiline files are rejected without including their contents in errors.
-The example's `sip-password.txt` is gitignored; its `.example` template contains
-only a placeholder. The old inline `sip.password` key is no longer accepted.
+The password files of the examples are gitignored.
 
 The executable validates configuration, starts UDP SIP on an OS-selected local
-port, and registers with the configured server using digest authentication.
+port, and registers every game's number with the configured server using digest
+authentication.
 `sip.server` is a hostname or IP address with an optional port, without a `sip:`
 prefix. The same server is used as the account domain. This initial version
 creates an IPv4 UDP transport; use an IPv4-reachable server. The OSC address
 family setting does not control SIP.
 
-PJSUA2 refreshes a successful registration automatically. EventGamer itself sends
-the first registration and retries every failed one, whatever the cause: after
-5 seconds, then doubling up to once a minute, until registration succeeds.
+Every number has its own registration. PJSUA2 refreshes a successful one automatically.
+EventGamer itself sends the first registration and retries every failed one, whatever the
+cause: after 5 seconds, then doubling up to once a minute, until registration succeeds.
 PJSUA2's own retry is disabled because it gives up for good on failures it does not
 consider transient, such as a 401 after repeated stale nonces during a server
 outage. Each registration result is printed with its status code, reason, PJSIP
@@ -99,15 +106,25 @@ again. Connections are tracked per player and set up again whenever the call's
 audio changes, since PJSIP may replace the audio stream, e.g. on hold.
 WAV files must be supported by PJSUA2 (16-bit PCM mono).
 
+There is one `SipAccount` for each game, with its own number, queue, and sounds. PJSIP
+passes an incoming call to the account whose number was called. `GameSwitch` holds the
+game that is on, and `SipAccount::switch_to()` closes or opens an account: closing gives
+every call in line an `UnavailableLogic`, which plays one announcement and hangs up, and
+does the same with every later call. An announcement that does not finish, e.g. on hold,
+ends after 60 seconds.
+
 `SipAccount` owns every connected call, oldest first, until the phone confirms the
 end; then it logs and destroys it. `CallQueue` decides who plays: it keeps the
 calls in line, without owning them, as `QueueMember`s. A call leaves the line as
 soon as either side ends it (`inQueue()`), so the next caller plays within one pass
-of the main loop instead of waiting for the phone's confirmation. The first call in
-line gets the shared `GameLogic`; every other one gets its own `QueueLogic`, which
-learns its position before it is attached. On each pass `CallQueue::update()` detaches
-the logic of calls that ended, which stops a running game after a remote hang-up,
-hangs up the first call while it is on hold, and sends the positions. The number of
+of the main loop instead of waiting for the phone's confirmation. Each game provides one
+seat per player: the shared `GameLogic` for Snake, the two sides of `PongMatch` for Pong.
+Once there are enough calls for a game, the first ones in line get the seats; every
+other one gets its own `QueueLogic`, which learns its position before it is attached.
+Position 0 means that only an opponent is missing. On each pass `CallQueue::update()`
+detaches the logic of calls that ended, which stops a running game after a remote hang-up,
+hangs up players and next callers on hold, and sends the positions. While Pong players
+hear the end of their match, nobody takes the seat of the first one to leave. The number of
 calls is limited by `max_calls` in `build_pjsua2.sh`, see the top-level README.
 
 DTMF events print `SIP call <id>: key 9 pressed`. RTP telephone events
@@ -140,7 +157,7 @@ notification. QueueLogic uses it to play the welcome, the position digit by digi
 and the key request; its check-ins follow a timer instead, so a call whose audio
 stalls is still dropped. GameLogic uses it to accept directions and start the
 background music after the game-start announcement, and to hang up after the
-game-over announcement.
+game-over announcement. PongMatch does the same once both players have heard theirs.
 
 OSC uses standalone Asio for UDP and oscpack for message encoding/decoding.
 CMake prefers installed copies; on Debian use
@@ -149,8 +166,8 @@ CMake prefers installed copies; on Debian use
 Offline source overrides are `FETCHCONTENT_SOURCE_DIR_ASIO` and
 `FETCHCONTENT_SOURCE_DIR_OSCPACK`.
 
-The main loop owns `OSCTransport`, then `GameProtocol`, then the shared
-`GameLogic`. Each dependent object stores a reference to its dependency, which
+The main loop owns `OSCTransport`, then `GameProtocol`, then the accounts with their
+`GameLogic` and `PongMatch`. Each dependent object stores a reference to its dependency, which
 outlives it. OSC is polled on the main thread, processing up to 64 datagrams per
 iteration. Hostnames are resolved at startup; `auto` selects one family common
 to the local and remote addresses, rather than opening both IPv4 and IPv6 sockets.
@@ -160,7 +177,8 @@ The bound socket is also used for outgoing messages.
 (int32, float, string, bool, int64, double). Incoming messages are decoded into
 `OSCMessage` and dispatched to an exact address handler registered with
 `setHandler()`. An empty handler removes a registration. Unhandled addresses are
-logged. For example (illustrative addresses, not a defined game protocol):
+logged. The payload of game-over replies is ignored. For example (illustrative
+addresses, not a defined game protocol):
 
 ```cpp
 protocol.setHandler("/game/status", [](const OSCMessage& message) {
@@ -177,7 +195,8 @@ GameLogic sends the Snake commands through GameProtocol and handles
 `/snake_reply/game_over`. It treats a game as running from the player's first
 forwarded direction until a game-over reply or the player leaving; `/snake/stop` is
 sent only for a running game, and game-over replies outside a running game are ignored.
-GameLogic logs failed sends and continues, so a network error cannot end EventGamer.
+PongMatch does the same with `/pong/...` and `/pong_reply/game_over`. Both log failed
+sends and continue, so a network error cannot end EventGamer.
 
 ## Call log format
 
@@ -187,7 +206,7 @@ errors only print a warning. Each finished call appends one line to
 `calls-YYYY-MM-DD.jsonl`, named after the local date the call arrived on (wrapped here):
 
 ```json
-{"start": "2026-12-27T21:14:03.120+01:00", "caller": "4502", "name": "Alice",
+{"start": "2026-12-27T21:14:03.120+01:00", "called": "snake", "caller": "4502", "name": "Alice",
  "result": "game_over", "call_s": 218.083,
  "queue": {"position": 3, "wait_s": 142.397, "keys": 2, "prompts": 1},
  "game": {"first_key_s": 2.104, "play_s": 66.533,
@@ -197,6 +216,7 @@ errors only print a warning. Each finished call appends one line to
 | Field | Meaning |
 |---|---|
 | `start`, `call_s` | Arrival of the call in local time; length of the call in seconds |
+| `called` | The game whose number was called, `snake` or `pong`; missing in logs from before Pong |
 | `caller`, `name` | Number and display name sent by the PBX; the name may be empty |
 | `queue.position` | Calls ahead when joining, including the player; 0 = straight to the game |
 | `queue.wait_s` | Seconds until becoming the player, or until leaving the queue |
@@ -206,6 +226,12 @@ errors only print a warning. Each finished call appends one line to
 | `game.up`, `down`, `left`, `right` | Directions forwarded to the game |
 | `game.other` | Keys without a function |
 | `game.ignored` | Directions pressed during the start or game-over announcement |
+| `game.opponents_left` | Pong only: matches that ended because the opponent left |
+
+Each player of a Pong match has their own line, with their own keys and times. If a player
+has several matches in one call, because opponents left, `play_s` and the keys are added
+up; `wait_s` and `first_key_s` belong to the first match. The log does not say who won,
+because Pong does not report it.
 
 Parts the caller did not reach are left out, such as `game` for a caller who gave up in
 the queue. `result` is one of:
@@ -213,10 +239,12 @@ the queue. `result` is one of:
 | `result` | Meaning |
 |---|---|
 | `game_over` | Played to the end |
-| `left_game`, `game_timeout` | Hung up while playing; no key for `game.no_input_timeout_seconds` (20 s) |
-| `never_started`, `start_timeout` | Became the player without starting a game: hung up; no key for `game.no_input_timeout_seconds` |
+| `left_game`, `game_timeout` | Hung up while playing; no key for `no_input_timeout_seconds` (20 s) |
+| `never_started`, `start_timeout` | Became the player without starting a game: hung up; no key for `no_input_timeout_seconds` |
+| `opponent_left` | The opponent left, and the call ended before another match began |
 | `left_queue`, `queue_timeout` | Hung up while waiting; did not answer the key press requests |
 | `on_hold` | On hold when it was the caller's turn, or put on hold while playing |
+| `unavailable` | The game was not on, or was switched off during the call |
 | `busy` | Turned away because all lines were in use; has no name, duration, queue, or game |
 | `shutdown`, `error` | EventGamer was stopped; the call failed technically |
 
@@ -230,8 +258,8 @@ through `Logic::record()`, and `CallLog` writes it once the call has ended.
 local date of the event:
 
 ```json
-{"time": "2026-12-27T21:00:00.000+01:00", "event": "start", "version": "0.1.0 (a6d8a88)", "config": "epvpn-snake.toml", "max_calls": 20}
-{"time": "2026-12-27T22:10:00.000+01:00", "event": "sip_offline", "code": 503, "reason": "Service Unavailable"}
+{"time": "2026-12-27T21:00:00.000+01:00", "event": "start", "version": "0.1.0 (a6d8a88)", "config": "epvpn.toml", "max_calls": 20}
+{"time": "2026-12-27T22:10:00.000+01:00", "event": "sip_offline", "called": "pong", "code": 503, "reason": "Service Unavailable"}
 ```
 
 | `event` | Meaning and further fields |
@@ -240,8 +268,9 @@ local date of the event:
 | `stop` | `reason` is the signal, such as `SIGINT` for Ctrl+C, or `error` with an `error` message |
 | `start_failed` | Ended before it was ready, with the `error`; errors in the config file are only printed |
 | `crash` | Found at the next start: the previous run did not stop normally. `last_alive` is up to a minute before the crash |
-| `sip_online`, `sip_offline` | Registered, so calls can arrive; or not, with the `reason` and SIP `code`, if there is one |
-| `madmapper_silent`, `madmapper_responding` | No game-over reply within 5 s of `/snake/stop`; a reply arrived again |
+| `switch` | The `game` that is on from now on: `snake`, `pong`, or `none`. Also written after every `start` |
+| `sip_online`, `sip_offline` | For the number of the `called` game: registered, so calls can arrive; or not, with the `reason` and SIP `code`, if there is one |
+| `madmapper_silent`, `madmapper_responding` | No game-over reply within 5 s of `/snake/stop` or `/pong/stop`, unless the game was switched off; a reply arrived again |
 
 A version ending in `-dirty` was built with uncommitted changes. Connection states are
 logged only when they change. A lost SIP connection is noticed at the next registration

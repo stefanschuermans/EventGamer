@@ -115,6 +115,28 @@ void checkJson() {
     expectEqual(to_json(busy("7731", utc(summer, 7ms))),
                 R"({"start": "2026-07-01T12:00:00.007+02:00", "caller": "7731", "name": "", )"
                 R"("result": "busy"})");
+
+    // Pong adds how many matches the opponent ended.
+    CallRecord pong({"4502", ""}, utc(evening), t0);
+    pong.setCalled(GameId::pong);
+    pong.queued(0);
+    pong.becamePlayer(t0 + 10s);
+    pong.opponentLeft(t0 + 12s);
+    pong.ended(t0 + 20s);
+    expectEqual(to_json(pong),
+                R"({"start": "2026-12-27T21:14:03.000+01:00", "called": "pong", )"
+                R"("caller": "4502", "name": "", "result": "opponent_left", "call_s": 20.000, )"
+                R"("queue": {"position": 0, "wait_s": 10.000, "keys": 0, "prompts": 0}, )"
+                R"("game": {"up": 0, "down": 0, "left": 0, "right": 0, "other": 0, )"
+                R"("ignored": 0, "opponents_left": 1}})");
+
+    CallRecord unavailable({"4502", ""}, utc(evening), t0);
+    unavailable.setCalled(GameId::snake);
+    unavailable.gameUnavailable(t0);
+    unavailable.ended(t0 + 8s);
+    expectEqual(to_json(unavailable),
+                R"({"start": "2026-12-27T21:14:03.000+01:00", "called": "snake", )"
+                R"("caller": "4502", "name": "", "result": "unavailable", "call_s": 8.000})");
 }
 
 void checkNames() {

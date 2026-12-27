@@ -28,59 +28,108 @@
 
 namespace eventgamer {
 
-CallQueue::CallQueue(std::shared_ptr<Logic> game_logic, QueueLogicFactory make_queue_logic)
-    : game_logic_(std::move(game_logic)), make_queue_logic_(std::move(make_queue_logic)) {}
+CallQueue::CallQueue(Seats seats, QueueLogicFactory make_queue_logic)
+    : seats_(std::move(seats)), make_queue_logic_(std::move(make_queue_logic)) {}
 
 void CallQueue::add(QueueMember &member) {
     // A call that has just ended must not keep the newcomer from the game.
     update();
-    const auto position = static_cast<unsigned int>(members_.size());
-    member.record().queued(position);
-    members_.push_back(&member);
-    if (position == 0) {
-        member.setLogic(game_logic_);
-        return;
-    }
-    // Knowing its position before attaching, the queue logic welcomes the
-    // caller with the right number.
-    auto logic = make_queue_logic_();
-    logic->setQueuePosition(position);
-    member.setLogic(std::move(logic));
+    member.record().queued(static_cast<unsigned int>(line_.size()));
+    line_.push_back({&member, std::nullopt});
+    update();
 }
 
 void CallQueue::update() {
-    // Calls that ended leave the line at once, even before the phone confirms.
-    // Detaching a logic the remote side left behind stops a running game.
-    for (auto *member : members_) {
-        if (!member->inQueue() && member->logic())
-            member->setLogic(nullptr);
-    }
-    members_.erase(std::remove_if(members_.begin(), members_.end(),
-                                  [](const QueueMember *member) { return !member->inQueue(); }),
-                   members_.end());
+    dropEnded();
+    hangUpHeld();
 
-    // A call on hold cannot play: neither the player nor the next caller.
-    while (!members_.empty() && members_.front()->onHold()) {
-        auto &member = *members_.front();
-        members_.erase(members_.begin());
-        std::cout << "Hanging up the first call in line: it is on hold" << std::endl;
-        member.record().onHold();
-        member.hangUp();
+    if (canPlay()) {
+        // Reserve every seat first: attaching the last logic starts the game.
+        for (std::size_t index = 0; index < seats_.logics.size(); ++index) {
+            if (!line_[index].seat)
+                line_[index].seat = freeSeat();
+        }
+        for (std::size_t index = 0; index < seats_.logics.size(); ++index) {
+            if (!seated(line_[index]))
+                line_[index].member->setLogic(seats_.logics[*line_[index].seat]);
+        }
     }
 
-    if (members_.empty())
-        return;
-    auto &player = *members_.front();
-    if (player.logic() != game_logic_)
-        player.setLogic(game_logic_);
-    for (std::size_t index = 1; index < members_.size(); ++index) {
-        if (const auto &logic = members_[index]->logic())
-            logic->setQueuePosition(static_cast<unsigned int>(index));
+    const bool open = seats_.open();
+    const bool opponent_missing = open && line_.size() < seats_.logics.size();
+    unsigned int position = 0;
+    for (const auto &place : line_) {
+        const bool returning = seated(place);
+        // Without an opponent, a player goes back to waiting.
+        if (returning && !opponent_missing)
+            continue;
+        if (!opponent_missing)
+            ++position;
+        const auto &logic = place.member->logic();
+        if (logic && !returning) {
+            logic->setQueuePosition(position);
+            continue;
+        }
+        // Knowing its position before attaching, the queue logic welcomes the
+        // caller with the right number.
+        auto queue_logic = make_queue_logic_(returning);
+        queue_logic->setQueuePosition(position);
+        place.member->setLogic(std::move(queue_logic));
     }
 }
 
+void CallQueue::dropEnded() {
+    // Calls that ended leave the line at once, even before the phone confirms.
+    // Detaching a logic the remote side left behind stops a running game.
+    for (const auto &place : line_) {
+        if (!place.member->inQueue() && place.member->logic())
+            place.member->setLogic(nullptr);
+    }
+    line_.erase(std::remove_if(line_.begin(), line_.end(),
+                               [](const Place &place) { return !place.member->inQueue(); }),
+                line_.end());
+}
+
+void CallQueue::hangUpHeld() {
+    // A call on hold cannot play: neither a player nor a caller about to be one.
+    std::size_t index = 0;
+    while (index < std::min(line_.size(), seats_.logics.size())) {
+        auto &member = *line_[index].member;
+        if (!member.onHold() || (!seated(line_[index]) && !canPlay())) {
+            ++index;
+            continue;
+        }
+        // The next caller moves up to this place and is checked next.
+        line_.erase(line_.begin() + static_cast<std::ptrdiff_t>(index));
+        std::cout << "Hanging up a call on hold: it is its turn to play" << std::endl;
+        member.record().onHold();
+        member.hangUp();
+    }
+}
+
+bool CallQueue::seated(const Place &place) const {
+    return place.seat && place.member->logic() == seats_.logics[*place.seat];
+}
+
+std::size_t CallQueue::freeSeat() const {
+    std::size_t seat = 0;
+    while (std::any_of(line_.begin(), line_.end(),
+                       [seat](const Place &place) { return place.seat == seat; }))
+        ++seat;
+    return seat;
+}
+
+void CallQueue::dismiss(const LogicFactory &make_logic) {
+    dropEnded();
+    for (const auto &place : line_)
+        place.member->setLogic(make_logic());
+    line_.clear();
+}
+
 void CallQueue::remove(const QueueMember &member) {
-    members_.erase(std::remove(members_.begin(), members_.end(), &member), members_.end());
+    line_.erase(std::remove_if(line_.begin(), line_.end(),
+                               [&member](const Place &place) { return place.member == &member; }),
+                line_.end());
 }
 
 } // namespace eventgamer

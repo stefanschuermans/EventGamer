@@ -82,19 +82,32 @@ void AppLog::end(WallClock::time_point time, const std::string &event,
     state_ = State::ended;
 }
 
-void AppLog::sipOnline(WallClock::time_point time) noexcept {
-    if (state_ != State::running || sip_online_ == true)
+void AppLog::switchedTo(const std::optional<GameId> &game, WallClock::time_point time) noexcept {
+    if (state_ != State::running)
         return;
-    sip_online_ = true;
-    write(time, "sip_online");
+    JsonObject details;
+    details.add("game", json_string(game ? name_of(*game) : "none"));
+    write(time, "switch", details);
 }
 
-void AppLog::sipOffline(unsigned int code, const std::string &reason,
-                        WallClock::time_point time) noexcept {
-    if (state_ != State::running || sip_online_ == false)
+void AppLog::sipOnline(GameId called, WallClock::time_point time) noexcept {
+    const auto known = sip_online_.find(called);
+    if (state_ != State::running || (known != sip_online_.end() && known->second))
         return;
-    sip_online_ = false;
+    sip_online_[called] = true;
     JsonObject details;
+    details.add("called", json_string(name_of(called)));
+    write(time, "sip_online", details);
+}
+
+void AppLog::sipOffline(GameId called, unsigned int code, const std::string &reason,
+                        WallClock::time_point time) noexcept {
+    const auto known = sip_online_.find(called);
+    if (state_ != State::running || (known != sip_online_.end() && !known->second))
+        return;
+    sip_online_[called] = false;
+    JsonObject details;
+    details.add("called", json_string(name_of(called)));
     if (code != 0)
         details.add("code", code);
     details.add("reason", json_string(reason));

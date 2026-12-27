@@ -63,8 +63,7 @@ int main(int argc, char *argv[]) {
             app_log.emplace(config.call_log->directory, eventgamer::version,
                             config_file.filename().u8string());
         }
-        eventgamer::run_sip(config.sip, config.audio, config.osc, config.queue, config.game,
-                            config.call_log, app_log ? &*app_log : nullptr, argc == 3);
+        eventgamer::run_sip(config, app_log ? &*app_log : nullptr, argc == 3);
         return 0;
     } catch (const toml::parse_error &error) {
         std::cerr << "Configuration parse error: " << error << '\n';

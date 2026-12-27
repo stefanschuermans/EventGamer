@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace eventgamer {
@@ -44,35 +45,62 @@ class QueueMember : public Client {
 };
 
 // Decides who plays and who waits. Keeps the calls in arrival order without owning
-// them: the first one gets the game logic, every other one its own queue logic and
-// its position, which is the number of calls ahead. A call leaves the line as soon
-// as it ends, even while it stays connected until the phone confirms.
-// Used on the main thread only, never from inside a logic callback.
+// them. A game has one seat for each player it needs: one for Snake, two for Pong.
+// The first calls in line get the seats as soon as there are enough of them for a
+// game; every other one gets its own queue logic and its position among the waiting
+// calls. Position 0 means that only an opponent is missing.
+// A call leaves the line as soon as it ends, even while it stays connected until the
+// phone confirms. Used on the main thread only, never from inside a logic callback.
 class CallQueue {
   public:
-    using QueueLogicFactory = std::function<std::shared_ptr<Logic>()>;
+    struct Seats {
+        // The logic of each seat; a call plays while it has one of them.
+        std::vector<std::shared_ptr<Logic>> logics;
+        // False while players hear the end of their game: the others keep waiting,
+        // so nobody is seated next to a player who is about to be hung up.
+        std::function<bool()> open = [] { return true; };
+    };
+    // returning is true for a player whose opponent left with nobody else waiting.
+    using QueueLogicFactory = std::function<std::shared_ptr<Logic>(bool returning)>;
+    using LogicFactory = std::function<std::shared_ptr<Logic>()>;
 
-    CallQueue(std::shared_ptr<Logic> game_logic, QueueLogicFactory make_queue_logic);
+    CallQueue(Seats seats, QueueLogicFactory make_queue_logic);
     CallQueue(const CallQueue &) = delete;
     CallQueue &operator=(const CallQueue &) = delete;
 
     // Puts a newly accepted call at the end of the line and attaches its logic.
     void add(QueueMember &member);
-    // Drops calls that ended, hangs up a player or next caller on hold, lets the
-    // first caller play and tells the others their positions. Runs on every pass
-    // of the main loop.
+    // Drops calls that ended, hangs up players and next callers on hold, gives free
+    // seats to the first calls in line and tells the others their positions. Runs on
+    // every pass of the main loop.
     void update();
+    // Ends the game and empties the line: every call gets a new logic instead.
+    void dismiss(const LogicFactory &make_logic);
     // Forgets a call without touching it, e.g. before it is destroyed.
     void remove(const QueueMember &member);
     // Forgets every call without touching them.
-    void clear() { members_.clear(); }
-    std::size_t size() const { return members_.size(); }
+    void clear() { line_.clear(); }
+    std::size_t size() const { return line_.size(); }
 
   private:
-    std::shared_ptr<Logic> game_logic_;
+    struct Place {
+        QueueMember *member;
+        // Index of the seat. Kept while waiting for a new opponent, so a player
+        // stays on the same side.
+        std::optional<std::size_t> seat;
+    };
+
+    void dropEnded();
+    void hangUpHeld();
+    // Enough calls for a game, and the previous one is completely over.
+    bool canPlay() const { return seats_.open() && line_.size() >= seats_.logics.size(); }
+    bool seated(const Place &place) const;
+    std::size_t freeSeat() const;
+
+    Seats seats_;
     QueueLogicFactory make_queue_logic_;
     // Oldest call first; erasing keeps the order of the others.
-    std::vector<QueueMember *> members_;
+    std::vector<Place> line_;
 };
 
 } // namespace eventgamer

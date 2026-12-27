@@ -67,6 +67,13 @@ int main() {
 
         watch.stopSent(now);
         require(watch.poll(now + timeout) == Change::silent, "Second silence not reported");
+
+        // A game that was switched off owes no reply anymore.
+        watch.replyReceived();
+        require(watch.poll(now) == Change::responding, "Second recovery not reported");
+        watch.stopSent(now);
+        watch.stopWaiting();
+        require(!watch.poll(now + timeout), "Switched-off game reported as silent");
         std::cout << "Mapper watch checks passed\n";
         return 0;
     } catch (const std::exception &error) {

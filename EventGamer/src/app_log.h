@@ -20,10 +20,12 @@
 
 #pragma once
 
+#include "game_id.h"
 #include "log_file.h"
 
 #include <chrono>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 
@@ -52,9 +54,14 @@ class AppLog {
     void stopped(const std::string &reason, WallClock::time_point time = WallClock::now()) noexcept;
     void failed(const std::string &error, WallClock::time_point time = WallClock::now()) noexcept;
 
-    // Whether calls can reach EventGamer. code is the SIP status, if there is one.
-    void sipOnline(WallClock::time_point time = WallClock::now()) noexcept;
-    void sipOffline(unsigned int code, const std::string &reason,
+    // The game that is on from now on, or none.
+    void switchedTo(const std::optional<GameId> &game,
+                    WallClock::time_point time = WallClock::now()) noexcept;
+
+    // Whether calls to the number of this game can reach EventGamer. code is the SIP
+    // status, if there is one.
+    void sipOnline(GameId called, WallClock::time_point time = WallClock::now()) noexcept;
+    void sipOffline(GameId called, unsigned int code, const std::string &reason,
                     WallClock::time_point time = WallClock::now()) noexcept;
 
     void mapperSilent(WallClock::time_point time = WallClock::now()) noexcept;
@@ -83,7 +90,7 @@ class AppLog {
     DailyLog log_;
     State state_ = State::starting;
     Clock::time_point next_alive_;
-    std::optional<bool> sip_online_;
+    std::map<GameId, bool> sip_online_; // without an entry, not known yet
 };
 
 } // namespace eventgamer

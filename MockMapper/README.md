@@ -18,7 +18,8 @@ missing OSC libraries, using the same pinned revisions as EventGamer.
 Received messages are dumped to stdout. Three identical consecutive OSC message
 encodings (including address, argument types, and values) trigger a dumped outgoing
 `/snake_reply/game_over` message containing one OSC float `1.0f`, sent to the
-configured remote host/port. The counter resets after replying: six identical
+configured remote host/port. If their address starts with `/pong/`, the reply is
+`/pong_reply/game_over` instead. The counter resets after replying: six identical
 messages produce two replies. A different message starts a new sequence.
 Immediate bundles are unpacked in order, counting each message separately;
 scheduled bundles are rejected. Malformed packets are logged without stopping

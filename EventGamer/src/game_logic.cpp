@@ -19,37 +19,28 @@
  */
 
 #include "game_logic.h"
-#include "game_protocol.h"
+#include "game_message.h"
 #include "mapper_watch.h"
 #include "timeout_manager.h"
 
-#include <exception>
-#include <iomanip>
 #include <iostream>
-#include <type_traits>
 
 namespace eventgamer {
 
 GameLogic::GameLogic(GameProtocol &protocol, TimeoutManager &timeout_manager,
-                     MapperWatch &mapper_watch, const GameConfig &config)
+                     MapperWatch &mapper_watch, unsigned int no_input_timeout_seconds)
     : Logic(timeout_manager), protocol_(protocol), mapper_watch_(mapper_watch),
-      no_input_timeout_seconds_(config.no_input_timeout_seconds), state_(State::no_player) {
-    protocol_.setHandler([this](const OSCMessage &message) { messageReceived(message); });
+      no_input_timeout_seconds_(no_input_timeout_seconds), state_(State::no_player) {
+    protocol_.setHandler(game_over_address(GameId::snake), [this](const OSCMessage &message) {
+        log_received(message);
+        mapper_watch_.replyReceived();
+        onGameOver();
+    });
 }
 
 GameLogic::~GameLogic() {
     timeout_manager_.cancelTimeout(*this);
-    protocol_.setHandler(GameProtocol::Handler{});
-}
-
-void GameLogic::messageReceived(const OSCMessage &message) {
-    std::cout << "Game OSC message received: ";
-    dumpMessage(message, std::cout);
-    std::cout << std::endl;
-    if (message.address == "/snake_reply/game_over") {
-        mapper_watch_.replyReceived();
-        onGameOver();
-    }
+    protocol_.setHandler(game_over_address(GameId::snake), {});
 }
 
 void GameLogic::keyPressed(char key) {
@@ -139,26 +130,6 @@ void GameLogic::timeoutExpired() {
     hangUp();
 }
 
-void GameLogic::dumpMessage(const OSCMessage &message, std::ostream &stream) {
-    stream << message.address;
-    for (const auto &argument : message.arguments) {
-        stream << ' ';
-        std::visit(
-            [&stream](const auto &value) {
-                using T = std::decay_t<decltype(value)>;
-                if constexpr (std::is_same_v<T, std::string>) {
-                    stream << std::quoted(value);
-                } else if constexpr (std::is_same_v<T, bool>) {
-                    stream << (value ? "true" : "false");
-                } else {
-                    stream << value;
-                }
-            },
-            argument);
-    }
-    stream << '\n';
-}
-
 void GameLogic::onGameOver() {
     // Only the current player's running game can end. Repeated replies and
     // replies to a previous player's stop arrive while not running.
@@ -179,19 +150,7 @@ void GameLogic::restartTimeout() {
         timeout_manager_.registerTimeout(*this, no_input_timeout_seconds_);
 }
 
-void GameLogic::sendMessage(const OSCMessage &message) {
-    std::cout << "Sending game OSC message: ";
-    dumpMessage(message, std::cout);
-    std::cout << std::endl;
-    // UDP gives no delivery guarantee anyway. A failed send is logged, so it
-    // cannot end the program from a key press or timeout callback.
-    try {
-        protocol_.sendMessage(message);
-    } catch (const std::exception &error) {
-        std::cerr << "Warning: failed to send game OSC message " << message.address << ": "
-                  << error.what() << std::endl;
-    }
-}
+void GameLogic::sendMessage(const OSCMessage &message) { send_to_game(protocol_, message); }
 
 void GameLogic::sendUp() { sendMessage({"/snake/up", {1.0f}}); }
 

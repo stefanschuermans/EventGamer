@@ -124,6 +124,8 @@ const auto welcome = AudioKey::queue_welcome;
 const auto queue_position = AudioKey::queue_position;
 const auto press_key = AudioKey::queue_press_key;
 const auto goodbye = AudioKey::queue_goodbye;
+const auto waiting_for_opponent = AudioKey::waiting_for_opponent;
+const auto opponent_left = AudioKey::opponent_left;
 const auto digit_1 = AudioKey::digit_1;
 const auto digit_2 = AudioKey::digit_2;
 const auto digit_3 = AudioKey::digit_3;
@@ -312,6 +314,58 @@ void checkPositions(TimeoutManager &timeouts) {
     }
 }
 
+// Pong: at position 0 only an opponent is missing.
+void checkWaitingForOpponent(TimeoutManager &timeouts) {
+    {
+        FakeCall call;
+        auto logic = join(call, timeouts, config, 0);
+        finishAll(call);
+        require(call.played == Sounds{welcome, waiting_for_opponent},
+                "Single caller must hear that an opponent is missing");
+        require(call.background == AudioKey::queue_music, "Queue music not started");
+        const auto mark = call.played.size();
+        expire(call);
+        finishAll(call);
+        require(call.since(mark) == Sounds{waiting_for_opponent, press_key},
+                "Check-in must repeat it and ask for a key");
+        logic->keyPressed('5');
+        finishAll(call);
+        require(call.played.back() == waiting_for_opponent, "Key must repeat it");
+        call.setLogic(nullptr);
+    }
+    {
+        // A player whose opponent has left is not welcomed again.
+        FakeCall call;
+        auto logic = std::make_shared<QueueLogic>(timeouts, config, true);
+        logic->setQueuePosition(0);
+        call.setLogic(logic);
+        finishAll(call);
+        require(call.played == Sounds{opponent_left, waiting_for_opponent},
+                "Returning player must hear that the opponent has left");
+        call.setLogic(nullptr);
+    }
+    {
+        // Position 0 comes up while "you are at position" plays: no number follows.
+        FakeCall call;
+        auto logic = join(call, timeouts, config, 1);
+        finish(call); // welcome -> queue_position
+        logic->setQueuePosition(0);
+        finishAll(call);
+        require(call.played == Sounds{welcome, queue_position, waiting_for_opponent},
+                "Announcement must start again without a number");
+
+        // The same the other way round, during a check-in.
+        const auto mark = call.played.size();
+        expire(call);
+        logic->setQueuePosition(2);
+        finishAll(call);
+        require(call.since(mark) ==
+                    Sounds{waiting_for_opponent, queue_position, digit_2, press_key},
+                "Check-in must start again with the number");
+        call.setLogic(nullptr);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -322,6 +376,7 @@ int main() {
         checkMissedCheckIns(timeouts);
         checkKeys(timeouts);
         checkPositions(timeouts);
+        checkWaitingForOpponent(timeouts);
         std::cout << "Queue logic checks passed\n";
         return 0;
     } catch (const std::exception &error) {

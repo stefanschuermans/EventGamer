@@ -39,6 +39,8 @@ class MapperWatch {
 
     void stopSent(Clock::time_point now = Clock::now());
     void replyReceived();
+    // The game was switched off, so it may not answer an earlier stop anymore.
+    void stopWaiting() { deadline_.reset(); }
 
     // Returns each change once. MadMapper is assumed to respond at first.
     std::optional<Change> poll(Clock::time_point now = Clock::now());

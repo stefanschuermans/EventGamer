@@ -123,7 +123,7 @@ void CallRecord::queuePromptPlayed() {
 }
 
 void CallRecord::becamePlayer(Clock::time_point now) {
-    if (ended_)
+    if (ended_ || game_)
         return;
     became_player_ = now;
     game_.emplace();
@@ -135,13 +135,32 @@ void CallRecord::gameReady(Clock::time_point now) {
 }
 
 void CallRecord::gameStarted(Clock::time_point now) {
-    if (!ended_)
-        started_ = now;
+    if (ended_)
+        return;
+    started_ = now;
+    if (!first_key_delay_)
+        first_key_delay_ = between(ready_, started_);
 }
 
 void CallRecord::gameOver(Clock::time_point now) {
     if (!ended_)
         over_ = now;
+}
+
+void CallRecord::opponentLeft(Clock::time_point now) {
+    // If the call is already ending for another reason, the opponent did not cause it.
+    if (!game_ || ended_ || cause_ != Cause::caller)
+        return;
+    ++game_->opponents_left;
+    stopPlaying(now);
+}
+
+void CallRecord::stopPlaying(Clock::time_point now) {
+    if (started_ && !over_) {
+        earlier_play_ = earlier_play_.value_or(Clock::duration::zero()) + (now - *started_);
+        started_.reset();
+    }
+    ready_.reset();
 }
 
 void CallRecord::directionSent(Direction direction) {
@@ -183,6 +202,13 @@ void CallRecord::failed() { setCause(Cause::error); }
 
 void CallRecord::onHold() { setCause(Cause::hold); }
 
+void CallRecord::gameUnavailable(Clock::time_point now) {
+    if (ended_)
+        return;
+    setCause(Cause::unavailable);
+    stopPlaying(now);
+}
+
 void CallRecord::setCause(Cause cause) {
     if (!ended_ && cause_ == Cause::caller)
         cause_ = cause;
@@ -206,6 +232,8 @@ CallRecord::Result CallRecord::result() const {
         return Result::error;
     case Cause::hold:
         return Result::on_hold;
+    case Cause::unavailable:
+        return Result::unavailable;
     case Cause::caller:
     case Cause::timeout:
         break;
@@ -213,6 +241,8 @@ CallRecord::Result CallRecord::result() const {
     const bool timeout = cause_ == Cause::timeout;
     if (started_)
         return timeout ? Result::game_timeout : Result::left_game;
+    if (game_ && game_->opponents_left > 0)
+        return Result::opponent_left;
     if (became_player_)
         return timeout ? Result::start_timeout : Result::never_started;
     return timeout ? Result::queue_timeout : Result::left_queue;
@@ -235,12 +265,11 @@ std::optional<CallRecord::Clock::duration> CallRecord::waitDuration() const {
     return between(arrived_, became_player_ ? became_player_ : ended_);
 }
 
-std::optional<CallRecord::Clock::duration> CallRecord::firstKeyDelay() const {
-    return between(ready_, started_);
-}
-
 std::optional<CallRecord::Clock::duration> CallRecord::playDuration() const {
-    return between(started_, over_ ? over_ : ended_);
+    const auto current = between(started_, over_ ? over_ : ended_);
+    if (!earlier_play_)
+        return current;
+    return *earlier_play_ + current.value_or(Clock::duration::zero());
 }
 
 } // namespace eventgamer

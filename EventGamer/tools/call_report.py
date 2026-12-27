@@ -29,6 +29,7 @@ import pathlib
 import statistics
 import sys
 
+GAMES = ("snake", "pong")
 DIRECTIONS = ("up", "down", "left", "right")
 RESULTS = (
     ("game_over", "played to the end"),
@@ -36,9 +37,11 @@ RESULTS = (
     ("game_timeout", "stopped pressing keys while playing"),
     ("never_started", "reached the game, hung up before starting it"),
     ("start_timeout", "reached the game, pressed no direction"),
+    ("opponent_left", "opponent left, no other match after that"),
     ("left_queue", "hung up while waiting"),
     ("queue_timeout", "stopped responding while waiting"),
     ("on_hold", "on hold when it was their turn, or while playing"),
+    ("unavailable", "game was not on, or was switched off"),
     ("busy", "busy signal, all lines in use"),
     ("shutdown", "EventGamer was stopped"),
     ("error", "technical error"),
@@ -52,6 +55,8 @@ class Call:
         self.start = parse_log_time(entry["start"])
         self.caller = str(entry["caller"])
         self.name = str(entry["name"])
+        # Older logs know only Snake.
+        self.called = str(entry.get("called", "snake"))
         self.result = str(entry["result"])
         self.seconds = float(entry.get("call_s", 0))
         self.queue = dict(entry.get("queue", {}))
@@ -63,7 +68,17 @@ class Call:
 
     @property
     def had_to_wait(self):
-        return self.wait is not None and self.queue.get("position", 0) > 0
+        if self.wait is None:
+            return False
+        if self.called == "pong":
+            # The first of two callers waits for the second, who plays at once.
+            return self.wait >= 1
+        return self.queue.get("position", 0) > 0
+
+    @property
+    def laser(self):
+        """This call's part of the playing time: both players of a match log all of it."""
+        return self.play / 2 if self.called == "pong" else self.play
 
     @property
     def gave_up(self):
@@ -80,6 +95,7 @@ class Event:
     def __init__(self, entry):
         self.time = parse_log_time(entry["time"])
         self.kind = str(entry["event"])
+        self.called = str(entry.get("called", "snake"))
         self.last_alive = None
         if entry.get("last_alive"):
             self.last_alive = parse_log_time(entry["last_alive"])
@@ -111,7 +127,9 @@ class AppHistory:
         self.runs = []
         self.crashes = []  # from the last sign of life to the next start
         self.errors = []
-        self.outages = {"sip": [], "madmapper": []}
+        self.numbers = [game for game in GAMES if any(
+            event.called == game for event in events if event.kind.startswith("sip_"))]
+        self.outages = collections.defaultdict(list)  # by number, and "madmapper"
         self.open_run = None  # has not ended, or crashed without a start since
         run, open_outages, last = None, {}, None
 
@@ -153,9 +171,9 @@ class AppHistory:
                 if event.kind == "stop":
                     end_run(event.time)
             elif event.kind == "sip_offline":
-                begin_outage("sip", event)
+                begin_outage(event.called, event)
             elif event.kind == "sip_online":
-                end_outage("sip", event)
+                end_outage(event.called, event)
             elif event.kind == "madmapper_silent":
                 begin_outage("madmapper", event)
             elif event.kind == "madmapper_responding":
@@ -171,8 +189,8 @@ class AppHistory:
         self.runs = clipped(self.runs, since, until)
         self.crashes = clipped(self.crashes, since, until)
         self.errors = clipped(self.errors, since, until)
-        self.outages = {name: clipped(spans, since, until)
-                        for name, spans in self.outages.items()}
+        for name, spans in self.outages.items():
+            self.outages[name] = clipped(spans, since, until)
         if self.open_run not in self.runs:
             self.open_run = None
 
@@ -291,7 +309,7 @@ def print_app(app, games):
     heading("EventGamer")
     running = sum(run.seconds for run in app.runs)
     row("Running time", f"{duration(running)} in {count(len(app.runs), 'run')}")
-    playing = sum(call.play for call in games if app.running_at(call.start))
+    playing = sum(call.laser for call in games if app.running_at(call.start))
     row("Someone was playing", f"{share(playing, running)} of that time")
     if app.open_run:
         end = app.open_run.end
@@ -307,8 +325,10 @@ def print_app(app, games):
         row("Ended by an error", len(app.errors))
         for error in app.errors:
             print(f"    {error.start:%Y-%m-%d %H:%M}, {error.text}")
-    for label, outages in (("No phone connection", app.outages["sip"]),
-                           ("MadMapper not responding", app.outages["madmapper"])):
+    numbers = app.numbers or ["snake"]
+    phones = [("No phone connection" + (f" {game.title()}" if len(numbers) > 1 else ""),
+               app.outages[game]) for game in numbers]
+    for label, outages in (*phones, ("MadMapper not responding", app.outages["madmapper"])):
         total = sum(outage.seconds for outage in outages)
         row(label, f"{count(len(outages), 'time')}, {duration(total)} in total"
             if outages else "never")
@@ -325,10 +345,14 @@ def print_overview(calls, games, app_known):
     row("Different callers", len({call.caller for call in calls if call.caller}))
     row("Games played", len(games))
     period = (end - calls[0].start).total_seconds()
-    playing = sum(call.play for call in games)
+    playing = sum(call.laser for call in games)
     # The app log knows the running time, which is a better measure than the period.
     row("Total playing time", duration(playing)
         + ("" if app_known else f" ({share(playing, period)} of the period)"))
+    numbers = by_number(calls)
+    if "pong" in numbers:
+        print_table("Number", {game.title(): own for game, own in numbers.items()})
+        print("  Both players of a Pong match count as one game each.")
     print("\n  How calls ended")
     results = collections.Counter(call.result for call in calls)
     known = dict(RESULTS)
@@ -371,11 +395,15 @@ def print_queue(calls):
             f"{len(later)} of them got through later")
 
 
-def print_game(calls, games):
-    heading("Game")
+def print_game(title, calls):
+    heading(title)
     reached = [call for call in calls if call.game]
+    games = [call for call in reached if call.play is not None]
     row("Reached the game", count(len(reached), "caller"))
     row("Never started it", len(reached) - len(games))
+    left = sum(call.game.get("opponents_left", 0) for call in reached)
+    if left:
+        row("Matches the opponent left", count(left, "match", "matches"))
     if not games:
         return
     longest = max(games, key=lambda call: call.play)
@@ -402,6 +430,12 @@ def print_buttons(calls, games):
     row("Ignored, too early or late", totals["ignored"])
     row("Keys without a function", totals["other"])
     row("While waiting", totals["queue"])
+
+
+def by_number(calls):
+    """The calls of each number that was called, in a fixed order."""
+    groups = {game: [call for call in calls if call.called == game] for game in GAMES}
+    return {game: own for game, own in groups.items() if own}
 
 
 def print_table(title, groups):
@@ -471,7 +505,9 @@ def main():
         return
     print_overview(calls, games, app.known)
     print_queue(calls)
-    print_game(calls, games)
+    numbers = by_number(calls)
+    for game, own in numbers.items():
+        print_game(game.title() if "pong" in numbers else "Game", own)
     print_buttons(calls, games)
     print_times(calls)
     print_people(calls, arguments.top)

@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include "game_id.h"
+
 #include <chrono>
 #include <optional>
 #include <string>
@@ -51,9 +53,11 @@ class CallRecord {
         game_timeout,  // stopped pressing keys while playing
         never_started, // reached the game, hung up before the first direction
         start_timeout, // reached the game, pressed no direction in time
+        opponent_left, // the opponent left, and no other match began before the end
         left_queue,    // hung up while waiting
         queue_timeout, // did not answer the key press requests while waiting
         on_hold,       // on hold when it was the player's turn, or while playing
+        unavailable,   // the game was not on, or was switched off during the call
         busy,          // turned away because all lines were in use
         shutdown,      // EventGamer was stopped
         error,         // the call failed technically
@@ -70,23 +74,30 @@ class CallRecord {
         unsigned int down = 0;
         unsigned int left = 0;
         unsigned int right = 0;
-        unsigned int other = 0;   // keys without a function
-        unsigned int ignored = 0; // directions while no game could receive them
+        unsigned int other = 0;          // keys without a function
+        unsigned int ignored = 0;        // directions while no game could receive them
+        unsigned int opponents_left = 0; // matches that ended because the opponent left
     };
 
     explicit CallRecord(Caller caller = {}, WallClock::time_point start = WallClock::now(),
                         Clock::time_point now = Clock::now());
+
+    // The game whose number was called.
+    void setCalled(GameId game) { called_ = game; }
 
     // The caller was accepted and has this many calls ahead.
     void queued(unsigned int position);
     void queueKeyPressed();
     void queuePromptPlayed();
 
+    // Later matches of the same call add to the first one.
     void becamePlayer(Clock::time_point now = Clock::now());
     // The start announcement has finished: the first direction starts the game.
     void gameReady(Clock::time_point now = Clock::now());
     void gameStarted(Clock::time_point now = Clock::now());
     void gameOver(Clock::time_point now = Clock::now());
+    // The match ended early, and the caller stays for another one.
+    void opponentLeft(Clock::time_point now = Clock::now());
     void directionSent(Direction direction);
     void directionIgnored();
     void otherKeyPressed();
@@ -97,12 +108,15 @@ class CallRecord {
     void shutDown();
     void failed();
     void onHold();
+    // Also ends the playing time: the call goes on until the caller has been told.
+    void gameUnavailable(Clock::time_point now = Clock::now());
 
     // The first report counts: hanging up is followed by a disconnect event.
     void ended(Clock::time_point now = Clock::now());
 
     Result result() const;
     const Caller &caller() const { return caller_; }
+    const std::optional<GameId> &called() const { return called_; }
     WallClock::time_point start() const { return start_; }
     // Each part is empty if the caller did not get that far.
     const std::optional<Queue> &queue() const { return queue_; }
@@ -110,17 +124,22 @@ class CallRecord {
     // These are complete once the call has ended.
     std::optional<Clock::duration> callDuration() const;
     std::optional<Clock::duration> waitDuration() const;
-    std::optional<Clock::duration> firstKeyDelay() const;
+    // Of the first match.
+    std::optional<Clock::duration> firstKeyDelay() const { return first_key_delay_; }
+    // Of all matches together.
     std::optional<Clock::duration> playDuration() const;
 
   private:
-    enum class Cause { caller, timeout, busy, shutdown, error, hold };
+    enum class Cause { caller, timeout, busy, shutdown, error, hold, unavailable };
     using Moment = std::optional<Clock::time_point>;
 
     void setCause(Cause cause);
+    // Keeps the time of the current match and gets ready for another one.
+    void stopPlaying(Clock::time_point now);
     static std::optional<Clock::duration> between(const Moment &from, const Moment &to);
 
     Caller caller_;
+    std::optional<GameId> called_;
     WallClock::time_point start_;
     Moment arrived_;
     Moment became_player_;
@@ -128,6 +147,9 @@ class CallRecord {
     Moment started_;
     Moment over_;
     Moment ended_;
+    std::optional<Clock::duration> first_key_delay_;
+    // Playing time of the matches before the current one.
+    std::optional<Clock::duration> earlier_play_;
     Cause cause_ = Cause::caller;
     std::optional<Queue> queue_;
     std::optional<Game> game_;

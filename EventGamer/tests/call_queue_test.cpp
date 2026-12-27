@@ -43,7 +43,8 @@ void require(bool condition, const std::string &message) {
 // Records what the queue does to it.
 class FakeLogic final : public Logic {
   public:
-    explicit FakeLogic(TimeoutManager &timeouts) : Logic(timeouts) {}
+    explicit FakeLogic(TimeoutManager &timeouts, bool is_returning = false)
+        : Logic(timeouts), returning(is_returning) {}
     void keyPressed(char) override {}
     void clientAttached() override { position_at_attach = position; }
     void clientDetaching() override { ++detaches; }
@@ -52,6 +53,7 @@ class FakeLogic final : public Logic {
     void timeoutExpired() override {}
     Client *client() const { return client_; }
 
+    const bool returning;
     unsigned int position = 0;
     std::optional<unsigned int> position_at_attach;
     unsigned int detaches = 0;
@@ -105,11 +107,30 @@ class FakeMember final : public QueueMember {
 struct Fixture {
     TimeoutManager timeouts;
     std::shared_ptr<FakeLogic> game = std::make_shared<FakeLogic>(timeouts);
-    CallQueue queue{game, [this]() { return std::make_shared<FakeLogic>(timeouts); }};
+    CallQueue queue{{{game}}, [this](bool returning) {
+                        return std::make_shared<FakeLogic>(timeouts, returning);
+                    }};
 
     bool plays(const FakeMember &member) const {
         return game->client() == &member && member.logic() == game;
     }
+};
+
+// A game for two, such as Pong.
+struct PairFixture {
+    TimeoutManager timeouts;
+    std::shared_ptr<FakeLogic> left = std::make_shared<FakeLogic>(timeouts);
+    std::shared_ptr<FakeLogic> right = std::make_shared<FakeLogic>(timeouts);
+    bool open = true;
+    CallQueue queue{{{left, right}, [this] { return open; }}, [this](bool returning) {
+                        return std::make_shared<FakeLogic>(timeouts, returning);
+                    }};
+
+    bool play(const FakeMember &left_player, const FakeMember &right_player) const {
+        return left->client() == &left_player && left_player.logic() == left &&
+               right->client() == &right_player && right_player.logic() == right;
+    }
+    bool empty() const { return !left->client() && !right->client(); }
 };
 
 unsigned int joinedAt(const FakeMember &member) { return member.call.queue()->position; }
@@ -243,6 +264,174 @@ void checkRemove() {
     require(f.queue.size() == 1, "Removing twice must do nothing");
 }
 
+void checkDismiss() {
+    PairFixture f;
+    FakeMember a, b, c, gone;
+    f.queue.add(a);
+    f.queue.add(b);
+    f.queue.add(c);
+    f.queue.add(gone);
+    gone.remoteHangUp();
+    std::vector<std::shared_ptr<FakeLogic>> told;
+    f.queue.dismiss([&]() {
+        told.push_back(std::make_shared<FakeLogic>(f.timeouts));
+        return told.back();
+    });
+    require(f.empty() && f.queue.size() == 0, "Dismissing must end the game and empty the line");
+    require(told.size() == 3 && a.logic() == told[0] && b.logic() == told[1] &&
+                c.logic() == told[2],
+            "Every connected call must get the new logic");
+    require(!gone.logic(), "Ended call must lose its logic");
+    f.queue.update();
+    require(a.logic() == told[0], "Dismissed call must not come back into the line");
+}
+
+void checkPairJoins() {
+    PairFixture f;
+    FakeMember a, b, c, d;
+    f.queue.add(a);
+    require(f.empty() && a.queueLogic().position_at_attach == 0u, "Single caller must wait");
+    require(!a.queueLogic().returning && joinedAt(a) == 0, "Single caller is no returning player");
+    f.queue.update();
+    require(f.empty(), "Single caller must not play against nobody");
+    f.queue.add(b);
+    require(f.play(a, b), "Second caller must start the game for both");
+    require(joinedAt(b) == 1, "Calls ahead recorded wrongly");
+    f.queue.add(c);
+    f.queue.add(d);
+    require(c.queueLogic().position_at_attach == 1u && d.queueLogic().position_at_attach == 2u,
+            "Positions must count the waiting callers only");
+    f.queue.update();
+    require(f.play(a, b) && f.left->detaches == 0 && f.right->detaches == 0,
+            "Nothing changed, yet the players changed");
+}
+
+void checkPairEnds() {
+    // Both hear the end of the game and are hung up one after the other.
+    PairFixture f;
+    FakeMember a, b, c, d;
+    f.queue.add(a);
+    f.queue.add(b);
+    f.queue.add(c);
+    f.open = false;
+    a.hangUp();
+    f.queue.update();
+    require(!f.left->client() && f.right->client() == &b, "Nobody may join a finished game");
+    require(c.queueLogic().position == 1, "First waiting caller must be at position 1");
+    f.queue.add(d);
+    require(!f.left->client() && d.queueLogic().position == 2, "Newcomer joined a finished game");
+    b.hangUp();
+    f.open = true; // the last player has left
+    f.queue.update();
+    require(f.play(c, d), "Next two callers must play");
+}
+
+void checkPairLastPlayer() {
+    // After the game, the last waiting caller has to wait for an opponent.
+    PairFixture f;
+    FakeMember a, b, c;
+    f.queue.add(a);
+    f.queue.add(b);
+    f.queue.add(c);
+    a.hangUp();
+    b.hangUp();
+    f.queue.update();
+    require(f.empty() && c.queueLogic().position == 0, "Last caller must wait for an opponent");
+}
+
+void checkOpponentLeaves() {
+    {
+        // The next caller takes the free side, whichever it is.
+        PairFixture f;
+        FakeMember a, b, c, d;
+        f.queue.add(a);
+        f.queue.add(b);
+        f.queue.add(c);
+        f.queue.add(d);
+        a.remoteHangUp();
+        f.queue.update();
+        require(f.play(c, b), "Next caller must take the left side");
+        require(f.right->detaches == 0, "Remaining player must stay");
+        require(d.queueLogic().position == 1, "Others must move up");
+        b.remoteHangUp();
+        f.queue.update();
+        require(f.play(c, d), "Next caller must take the right side");
+    }
+    {
+        // With nobody waiting, the player waits again and keeps the side.
+        PairFixture f;
+        FakeMember a, b, c;
+        f.queue.add(a);
+        f.queue.add(b);
+        a.remoteHangUp();
+        f.queue.update();
+        require(f.empty(), "Remaining player must not play alone");
+        require(b.queueLogic().returning && b.queueLogic().position_at_attach == 0u,
+                "Remaining player must wait for an opponent");
+        const auto waiting = b.logic();
+        f.queue.update();
+        require(b.logic() == waiting, "Waiting player must not start over");
+        f.queue.add(c);
+        require(f.play(c, b), "Waiting player must keep the right side");
+        require(!f.left->returning, "Newcomer is no returning player");
+    }
+    {
+        // Both leave at once.
+        PairFixture f;
+        FakeMember a, b, c, d;
+        f.queue.add(a);
+        f.queue.add(b);
+        a.remoteHangUp();
+        b.remoteHangUp();
+        f.queue.add(c);
+        f.queue.add(d);
+        require(f.play(c, d), "New pair must play after both left");
+    }
+}
+
+void checkPairHold() {
+    {
+        // A player on hold is dropped, the opponent plays the next caller.
+        PairFixture f;
+        FakeMember a, b, c;
+        f.queue.add(a);
+        f.queue.add(b);
+        f.queue.add(c);
+        b.held = true;
+        f.queue.update();
+        require(b.hangups == 1 && b.call.result() == CallRecord::Result::on_hold,
+                "Held player not dropped");
+        require(f.play(a, c), "Next caller must replace the held player");
+    }
+    {
+        // Waiting for an opponent on hold is fine until one comes.
+        PairFixture f;
+        FakeMember a, b, c;
+        f.queue.add(a);
+        a.held = true;
+        f.queue.update();
+        require(a.hangups == 0, "Held caller must wait: it is not its turn");
+        f.queue.add(b);
+        require(a.hangups == 1 && b.hangups == 0, "Held caller not dropped at its turn");
+        require(f.empty() && b.queueLogic().position == 0, "Newcomer must wait for an opponent");
+        f.queue.add(c);
+        require(f.play(b, c), "Callers behind the held one must play");
+    }
+    {
+        // While a finished game says goodbye, it is nobody's turn.
+        PairFixture f;
+        FakeMember a, b, c;
+        f.queue.add(a);
+        f.queue.add(b);
+        f.queue.add(c);
+        f.open = false;
+        a.hangUp();
+        c.held = true;
+        f.queue.update();
+        require(c.hangups == 0, "Held caller dropped before its turn");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -253,6 +442,12 @@ int main() {
         checkRemoteHangUp();
         checkHold();
         checkRemove();
+        checkDismiss();
+        checkPairJoins();
+        checkPairEnds();
+        checkPairLastPlayer();
+        checkOpponentLeaves();
+        checkPairHold();
         std::cout << "Call queue checks passed\n";
         return 0;
     } catch (const std::exception &error) {

@@ -37,12 +37,16 @@ const char *name_of(CallRecord::Result result) {
         return "never_started";
     case CallRecord::Result::start_timeout:
         return "start_timeout";
+    case CallRecord::Result::opponent_left:
+        return "opponent_left";
     case CallRecord::Result::left_queue:
         return "left_queue";
     case CallRecord::Result::queue_timeout:
         return "queue_timeout";
     case CallRecord::Result::on_hold:
         return "on_hold";
+    case CallRecord::Result::unavailable:
+        return "unavailable";
     case CallRecord::Result::busy:
         return "busy";
     case CallRecord::Result::shutdown:
@@ -58,6 +62,8 @@ const char *name_of(CallRecord::Result result) {
 std::string to_json(const CallRecord &record) {
     JsonObject call;
     call.add("start", json_string(json_timestamp(record.start())));
+    if (const auto &called = record.called())
+        call.add("called", json_string(name_of(*called)));
     call.add("caller", json_string(record.caller().number));
     call.add("name", json_string(record.caller().name));
     call.add("result", json_string(name_of(record.result())));
@@ -80,6 +86,8 @@ std::string to_json(const CallRecord &record) {
         object.add("right", game->right);
         object.add("other", game->other);
         object.add("ignored", game->ignored);
+        if (record.called() == GameId::pong)
+            object.add("opponents_left", game->opponents_left);
         call.add("game", object.str());
     }
     return call.str();
