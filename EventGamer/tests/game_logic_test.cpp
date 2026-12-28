@@ -18,13 +18,150 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include "call_queue.h"
 #include "game_logic.h"
 #include "game_test_support.h"
 #include "mapper_watch.h"
 
 #include <iostream>
+#include <memory>
+#include <optional>
 
 using namespace eventgamer;
+
+namespace {
+
+// Snake behind a real queue, connected as in sip.cpp.
+struct LineFixture {
+    LineFixture() {
+        const auto game = std::make_shared<GameLogic>(protocol, timeouts, watch, 37);
+        queue.emplace(CallQueue::Seats{{game}, [] { return true; }, [game] { game->settle(); }},
+                      [this](bool) { return std::make_shared<SilentLogic>(timeouts); });
+    }
+    void start(FakeCall &player) {
+        queue->add(player);
+        mapper.expect("/snake/ready");
+        player.finishAudio();
+        player.press('2');
+        mapper.expect("/snake/up");
+    }
+    void expectOnly(const char *address) {
+        mapper.expect(address);
+        queue->update();
+        mapper.expectNothing();
+    }
+    bool replyMissing() {
+        return watch.poll(MapperWatch::Clock::now() + MapperWatch::reply_timeout).has_value();
+    }
+
+    FakeMapper mapper;
+    OSCTransport transport{{AddressFamily::ipv4, "127.0.0.1", 0, "127.0.0.1", mapper.port()}};
+    GameProtocol protocol{transport};
+    TimeoutManager timeouts;
+    MapperWatch watch;
+    std::optional<CallQueue> queue;
+};
+
+void checkLine() {
+    {
+        // Only the player reaches the game, and only after the announcement.
+        LineFixture f;
+        FakeCall a, b;
+        f.queue->add(a);
+        f.mapper.expect("/snake/ready");
+        f.queue->add(b);
+        a.press('2');
+        b.press('2');
+        f.queue->update();
+        f.mapper.expectNothing();
+        // Hanging up during the announcement: the next caller replaces the player.
+        a.remoteHangUp();
+        f.queue->update();
+        f.expectOnly("/snake/ready");
+        // Nobody is left.
+        b.remoteHangUp();
+        f.queue->update();
+        f.expectOnly("/snake/stop");
+        require(!f.replyMissing(), "No reply comes for a game that had not started");
+    }
+    {
+        // The next caller takes over a running game: ready replaces it.
+        LineFixture f;
+        FakeCall a, b;
+        f.start(a);
+        f.queue->add(b);
+        a.remoteHangUp();
+        f.queue->update();
+        f.expectOnly("/snake/ready");
+        require(b.playing == AudioKey::game_starts, "Next player hears no announcement");
+        require(!f.replyMissing(), "No reply comes for a game that was replaced");
+        // The late end of the previous call does not disturb the new player.
+        a.setLogic(nullptr);
+        f.queue->remove(a);
+        f.queue->update();
+        f.mapper.expectNothing();
+    }
+    {
+        // Never pressing a key: hung up, one stop.
+        LineFixture f;
+        FakeCall a;
+        f.queue->add(a);
+        f.mapper.expect("/snake/ready");
+        a.finishAudio();
+        a.timeout();
+        require(a.ended, "Silent player not hung up");
+        f.queue->update();
+        f.expectOnly("/snake/stop");
+    }
+    {
+        // Leaving a running game with nobody waiting: the stop is answered.
+        LineFixture f;
+        FakeCall a;
+        f.start(a);
+        a.remoteHangUp();
+        f.queue->update();
+        f.expectOnly("/snake/stop");
+        require(f.replyMissing(), "Unanswered stop of a running game not noticed");
+    }
+    {
+        // After game over there is nothing to stop.
+        LineFixture f;
+        FakeCall a, b;
+        f.protocol.sendMessage({"/test/probe", {}});
+        f.mapper.expect("/test/probe");
+        f.start(a);
+        f.queue->add(b);
+        f.mapper.sendGameOver(f.protocol);
+        a.finishAudio();
+        require(a.ended, "Not hung up after game over");
+        f.queue->update();
+        f.expectOnly("/snake/ready");
+    }
+    {
+        // Another game is switched on.
+        LineFixture f;
+        FakeCall a, b;
+        f.queue->add(a);
+        f.mapper.expect("/snake/ready");
+        f.queue->add(b);
+        f.queue->dismiss([&f] { return std::make_shared<SilentLogic>(f.timeouts); });
+        f.expectOnly("/snake/stop");
+    }
+    {
+        // EventGamer is stopped.
+        LineFixture f;
+        FakeCall a;
+        f.queue->add(a);
+        f.mapper.expect("/snake/ready");
+        f.queue->clear();
+        a.setLogic(nullptr);
+        f.queue.reset();
+        f.mapper.expect("/snake/stop");
+        f.mapper.expectNothing();
+    }
+}
+
+} // namespace
 
 int main() {
     try {
@@ -37,11 +174,24 @@ int main() {
         // Let the fake mapper learn EventGamer's address for its replies.
         protocol.sendMessage({"/test/probe", {}});
         mapper.expect("/test/probe");
+        // The board appears as soon as somebody plays.
+        const auto join = [&mapper](GameLogic &logic, FakeClient &player) {
+            attach(logic, player);
+            mapper.expect("/snake/ready");
+        };
+        // Nobody else takes over: the stop is sent once the queue has settled.
+        const auto expectStop = [&mapper](GameLogic &logic) {
+            mapper.expectNothing();
+            logic.settle();
+            mapper.expect("/snake/stop");
+            logic.settle();
+            mapper.expectNothing();
+        };
 
         {
-            // No restart on attach; directions wait for the announcement.
+            // Directions wait for the announcement.
             FakeClient player;
-            attach(game, player);
+            join(game, player);
             mapper.expectNothing();
             require(player.played == std::vector<AudioKey>{AudioKey::game_starts},
                     "Game start announcement not played");
@@ -61,7 +211,7 @@ int main() {
 
             // Leaving a running game (e.g. remote hang-up) stops it.
             detach(player);
-            mapper.expect("/snake/stop");
+            expectStop(game);
             require(player.hangups == 0, "Detaching must not hang up");
             // The unanswered stop is noticed, and so is the next reply.
             const auto later = MapperWatch::Clock::now() + MapperWatch::reply_timeout;
@@ -83,18 +233,21 @@ int main() {
         }
 
         {
-            // A player who never started a game leaves without a stop.
+            // MadMapper already shows the game of a player who never started it, but it
+            // does not answer the stop.
             FakeClient player;
-            attach(game, player);
+            join(game, player);
             game.audioFinished(AudioKey::game_starts);
             detach(player);
-            mapper.expectNothing();
+            expectStop(game);
+            require(!mapper_watch.poll(MapperWatch::Clock::now() + MapperWatch::reply_timeout),
+                    "Waiting for a reply that never comes");
         }
 
         {
             // Game over is accepted once; duplicates are ignored.
             FakeClient player;
-            attach(game, player);
+            join(game, player);
             game.audioFinished(AudioKey::game_starts);
             game.keyPressed('8');
             mapper.expect("/snake/down");
@@ -119,21 +272,22 @@ int main() {
             require(player.call.game()->down == 1 && player.call.game()->ignored == 1,
                     "Key after game over not recorded as ignored");
             // The game already ended on the MadMapper side: no stop.
+            game.settle();
             mapper.expectNothing();
         }
 
         {
             // A stale game over from the previous player's stop is ignored.
             FakeClient previous;
-            attach(game, previous);
+            join(game, previous);
             game.audioFinished(AudioKey::game_starts);
             game.keyPressed('6');
             mapper.expect("/snake/right");
             detach(previous);
-            mapper.expect("/snake/stop");
+            expectStop(game);
 
             FakeClient next;
-            attach(game, next);
+            join(game, next);
             mapper.sendGameOver(protocol);
             require(next.looped.empty(), "Stale game over started the music");
             game.audioFinished(AudioKey::game_starts);
@@ -144,7 +298,7 @@ int main() {
             game.keyPressed('2');
             mapper.expect("/snake/up");
             detach(next);
-            mapper.expect("/snake/stop");
+            expectStop(game);
         }
 
         {
@@ -154,7 +308,7 @@ int main() {
             GameLogic timed(protocol, timeout_manager, mapper_watch, 37);
             FakeClient player;
             auto before = std::chrono::steady_clock::now();
-            attach(timed, player);
+            join(timed, player);
             require(expiresAfter(timeout_manager, timed, before, 60),
                     "Announcement not limited for a new player");
             before = std::chrono::steady_clock::now();
@@ -172,7 +326,7 @@ int main() {
             require(expiresAfter(timeout_manager, timed, before, 37),
                     "Configured timeout not restarted by a key");
             timed.timeoutExpired();
-            mapper.expect("/snake/stop");
+            expectStop(timed);
             require(player.hangups == 1 && player.call.result() == CallRecord::Result::game_timeout,
                     "Timeout must hang up the player");
             require(!timeout_manager.deadline(timed), "Timeout left running after the player");
@@ -182,9 +336,9 @@ int main() {
             // An announcement that never finishes, e.g. on hold, does not keep the game.
             GameLogic timed(protocol, timeout_manager, mapper_watch, 37);
             FakeClient player;
-            attach(timed, player);
+            join(timed, player);
             timed.timeoutExpired();
-            mapper.expectNothing();
+            expectStop(timed);
             require(player.hangups == 1 &&
                         player.call.result() == CallRecord::Result::start_timeout,
                     "Stalled announcement must hang up the player");
@@ -194,7 +348,7 @@ int main() {
             // 0 turns the timeout off; the game works as usual.
             GameLogic untimed(protocol, timeout_manager, mapper_watch, 0);
             FakeClient player;
-            attach(untimed, player);
+            join(untimed, player);
             require(!timeout_manager.deadline(untimed), "Timeout started although it is off");
             untimed.audioFinished(AudioKey::game_starts);
             require(!timeout_manager.deadline(untimed),
@@ -205,9 +359,11 @@ int main() {
             require(!timeout_manager.deadline(untimed),
                     "Key started the timeout although it is off");
             detach(player);
-            mapper.expect("/snake/stop");
+            expectStop(untimed);
             require(player.hangups == 0, "Player hung up although the timeout is off");
         }
+
+        checkLine();
 
         std::cout << "Game logic checks passed\n";
         return 0;

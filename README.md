@@ -115,20 +115,28 @@ and is dropped the same way.
 ## Snake
 
 Configure the MadMapper Snake implementation to accept `/snake/up`,
-`/snake/left`, `/snake/right`, `/snake/down`, and `/snake/stop`, each carrying an
-OSC float `1.0`. A direction in the idle start state starts a new game. Send
-`/snake_reply/game_over` back to EventGamer's configured bind address and port when
-the game ends, including after `/snake/stop`; use a reachable host address rather
-than the wildcard `0.0.0.0`.
+`/snake/left`, `/snake/right`, `/snake/down`, `/snake/ready`, and `/snake/stop`, each
+carrying an OSC float `1.0`: map them to `Up`, `Left`, `Right`, `Down`, `New Game`, and
+`End Game`. Send `/snake_reply/game_over` back to EventGamer's configured bind address and
+port when a game that had started ends, including after `/snake/stop`; use a reachable host
+address rather than the wildcard `0.0.0.0`.
 
-When a caller becomes the active player, EventGamer plays the game-start
-announcement and only then forwards their directions; the first one starts the game.
+When a caller becomes the active player, EventGamer sends `/snake/ready`, which replaces the
+idle screen with the board, and plays the game-start announcement. Only then does it forward
+their directions; the first one starts the game. If `/snake/ready` gets lost, that direction
+still starts it; it is never sent again. Set `Idle Screen/Ready Time` in the shader longer
+than the announcement and `no_input_timeout_seconds` together, or the idle screen comes back
+while the player still has time to start: 60 seconds for an announcement of 23.
+
 The announcement should outlast MadMapper's death animation and score screen of the
-previous game. If the player leaves a running game (hang-up, dropped call, no key for
-`no_input_timeout_seconds`, hold, or shutdown), EventGamer sends `/snake/stop`. A call that is on
-hold when its turn comes, or that the player puts on hold, is hung up at once and
-the next caller plays. This needs a PBX that passes the hold on to EventGamer;
-otherwise the usual timeouts apply. A game-over reply ends
+previous game: until they are over, Snake ignores directions, and a `/snake/ready` shows
+the board only afterwards. If the player leaves before game over (hang-up, dropped call,
+no key for `no_input_timeout_seconds`, hold, or shutdown), also before the first
+direction, EventGamer sends `/snake/stop`. If the next caller plays at once, it sends
+only their `/snake/ready`, which replaces the game; its score is then not shown, but
+counts for the highscore. A call that is on hold when its turn comes, or that the player
+puts on hold, is hung up at once and the next caller plays. This needs a PBX that passes
+the hold on to EventGamer; otherwise the usual timeouts apply. A game-over reply ends
 the running game: EventGamer plays the game-over announcement and hangs up. Game-over
 replies that arrive while no game is running, such as duplicates or the reply to a
 previous player's stop, are ignored.
@@ -136,24 +144,37 @@ previous player's stop, are ignored.
 ## Pong
 
 Configure the MadMapper Pong implementation to accept `/pong/left/up`, `/pong/left/down`,
-`/pong/right/up`, `/pong/right/down`, and `/pong/stop`, each carrying an OSC float `1.0`:
-map them to `Left Up`, `Left Down`, `Right Up`, `Right Down`, and `End Game`. Send
-`/pong_reply/game_over` back when the match ends, including after `/pong/stop`. In the
-shader this is the `End/Game Over Dot`, which is off by default: without it, EventGamer
-never learns that a match is over. Set `End/Idle Time` longer than Pong's
-`no_input_timeout_seconds`, or the shader ends the match for both players before
-EventGamer drops the one who is idle.
+`/pong/right/up`, `/pong/right/down`, `/pong/ready`, and `/pong/stop`, each carrying an OSC
+float `1.0`: map them to `Left Up`, `Left Down`, `Right Up`, `Right Down`, `New Game`, and
+`End Game`. Send `/pong_reply/game_over` back when a match that had started ends, including
+after `/pong/stop`. In the shader this is the `End/Game Over Dot`, which is off by default:
+without it, EventGamer never learns that a match is over.
+
+Two times in the shader have to be longer than Pong's `no_input_timeout_seconds`, `T`:
+
+- `End/Idle Time`: longer than `T`, or the shader ends the match for both players before
+  EventGamer drops the one who is idle.
+- `Idle Screen/Ready Time`: longer than `opponent_left`, the start announcement, and `T`
+  together, or the idle screen comes back while the players still have time to start.
+
+With `T` = 20 and announcements of about 10 seconds, 30 and 45 seconds are good values.
 
 A single caller [waits](#waiting) like any other, but hears `waiting_for_opponent`
-instead of a position. As soon as a second one calls, both hear which side they play. Once
+instead of a position. As soon as a second one calls, EventGamer sends `/pong/ready`, which
+replaces the idle screen with the playing field, and both hear which side they play. Once
 both announcements have finished, the first direction of either player starts the match.
+If `/pong/ready` gets lost, that direction still starts it; it is never sent again.
 At game over, both hear the announcement and are hung up; then the next two play.
 
 If a player hangs up, presses no key for `no_input_timeout_seconds`, or puts the call on
-hold, the match ends and EventGamer sends `/pong/stop`. The other player stays, keeps the
-side, hears `opponent_left`, and plays the next caller, or waits for one. The start
-announcements should take about 7 seconds: that is how long Pong ignores directions after
-a match, while it shows the winner.
+hold, the match ends, also before the first direction. The other player stays, keeps the
+side, hears `opponent_left`, and plays the next caller, or waits for one. EventGamer sends
+`/pong/stop`, once for the pair; if the next caller plays at once, it sends only the
+`/pong/ready` of the new match, which replaces the old one.
+
+The start announcements should take at least 7 seconds: that is how long Pong shows the end
+of a match and the winner. Meanwhile it ignores directions, and a `/pong/ready` shows the
+playing field only afterwards.
 
 ## Number of callers
 

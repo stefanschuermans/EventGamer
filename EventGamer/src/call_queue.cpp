@@ -76,6 +76,7 @@ void CallQueue::update() {
         queue_logic->setQueuePosition(position);
         place.member->setLogic(std::move(queue_logic));
     }
+    seats_.settled();
 }
 
 void CallQueue::dropEnded() {
@@ -124,6 +125,7 @@ void CallQueue::dismiss(const LogicFactory &make_logic) {
     for (const auto &place : line_)
         place.member->setLogic(make_logic());
     line_.clear();
+    seats_.settled();
 }
 
 void CallQueue::remove(const QueueMember &member) {

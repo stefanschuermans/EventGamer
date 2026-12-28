@@ -122,9 +122,19 @@ struct PairFixture {
     std::shared_ptr<FakeLogic> left = std::make_shared<FakeLogic>(timeouts);
     std::shared_ptr<FakeLogic> right = std::make_shared<FakeLogic>(timeouts);
     bool open = true;
-    CallQueue queue{{{left, right}, [this] { return open; }}, [this](bool returning) {
-                        return std::make_shared<FakeLogic>(timeouts, returning);
-                    }};
+    // Who had the seats when the queue last said that they are settled.
+    unsigned int settled = 0;
+    Client *settled_left = nullptr;
+    Client *settled_right = nullptr;
+    CallQueue queue{
+        {{left, right},
+         [this] { return open; },
+         [this] {
+             ++settled;
+             settled_left = left->client();
+             settled_right = right->client();
+         }},
+        [this](bool returning) { return std::make_shared<FakeLogic>(timeouts, returning); }};
 
     bool play(const FakeMember &left_player, const FakeMember &right_player) const {
         return left->client() == &left_player && left_player.logic() == left &&
@@ -432,6 +442,25 @@ void checkPairHold() {
     }
 }
 
+void checkSettled() {
+    // The game hears about its seats only after the next caller got the free one.
+    PairFixture f;
+    FakeMember a, b, c;
+    f.queue.add(a);
+    require(f.settled > 0 && !f.settled_left && !f.settled_right, "Empty seats not settled");
+    f.queue.add(b);
+    f.queue.add(c);
+    a.remoteHangUp();
+    f.queue.update();
+    require(f.settled_left == &c && f.settled_right == &b, "Settled before the seat was taken");
+    c.remoteHangUp();
+    f.queue.update();
+    require(!f.settled_left && !f.settled_right, "Settled before the last player went to wait");
+    const auto before = f.settled;
+    f.queue.dismiss([&f]() { return std::make_shared<FakeLogic>(f.timeouts); });
+    require(f.settled == before + 1, "Seats not settled after dismissing everybody");
+}
+
 } // namespace
 
 int main() {
@@ -448,6 +477,7 @@ int main() {
         checkPairLastPlayer();
         checkOpponentLeaves();
         checkPairHold();
+        checkSettled();
         std::cout << "Call queue checks passed\n";
         return 0;
     } catch (const std::exception &error) {

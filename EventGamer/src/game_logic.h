@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include "game_screen.h"
 #include "logic.h"
 
 namespace eventgamer {
@@ -45,11 +46,12 @@ class GameLogic final : public Logic {
     void audioFinished(AudioKey audio) override;
     void setQueuePosition(unsigned int position) override;
     void timeoutExpired() override;
+    // See GameScreen.
+    void settle() { screen_.settle(); }
 
   private:
-    // State of the attached player's game. A game only exists on the MadMapper
-    // side once the player has sent a direction, so stop is sent and game-over
-    // replies are accepted only while running.
+    // State of the attached player's game. MadMapper shows it from intro on, see
+    // GameScreen, but game-over replies are accepted only while running.
     enum class State {
         no_player, // no client attached
         intro,     // game-start announcement playing, directions are ignored
@@ -67,10 +69,10 @@ class GameLogic final : public Logic {
     void sendDown();
     void sendLeft();
     void sendRight();
-    void sendStop();
 
     GameProtocol &protocol_;
     MapperWatch &mapper_watch_;
+    GameScreen screen_;
     const unsigned int no_input_timeout_seconds_;
 
     State state_;

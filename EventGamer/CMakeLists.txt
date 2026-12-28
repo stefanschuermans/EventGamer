@@ -101,6 +101,7 @@ add_executable(EventGamer
     src/queue_logic.cpp src/queue_logic.h
     src/game_logic.cpp src/game_logic.h
     src/pong_match.cpp src/pong_match.h
+    src/game_screen.cpp src/game_screen.h
     src/game_switch.cpp src/game_switch.h
     src/unavailable_logic.cpp src/unavailable_logic.h
 )
@@ -131,14 +132,14 @@ if(BUILD_TESTING)
     set_tests_properties(osc_protocol_ipv6 PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(osc_protocol_ipv4 osc_protocol_ipv6 osc_protocol_auto PROPERTIES TIMEOUT 10)
     add_executable(game_logic_test tests/game_logic_test.cpp
-        src/game_logic.cpp src/timeout_manager.cpp src/logic.cpp src/call_record.cpp
-        src/mapper_watch.cpp)
+        src/game_logic.cpp src/game_screen.cpp src/call_queue.cpp src/timeout_manager.cpp
+        src/logic.cpp src/call_record.cpp src/mapper_watch.cpp)
     target_link_libraries(game_logic_test PRIVATE eventgamer_osc eventgamer_asio eventgamer_oscpack)
     add_test(NAME game_logic COMMAND game_logic_test)
     set_tests_properties(game_logic PROPERTIES TIMEOUT 10)
     add_executable(pong_match_test tests/pong_match_test.cpp
-        src/pong_match.cpp src/timeout_manager.cpp src/logic.cpp src/call_record.cpp
-        src/mapper_watch.cpp)
+        src/pong_match.cpp src/game_screen.cpp src/call_queue.cpp src/timeout_manager.cpp
+        src/logic.cpp src/call_record.cpp src/mapper_watch.cpp)
     target_link_libraries(pong_match_test PRIVATE eventgamer_osc eventgamer_asio eventgamer_oscpack)
     add_test(NAME pong_match COMMAND pong_match_test)
     set_tests_properties(pong_match PROPERTIES TIMEOUT 10)

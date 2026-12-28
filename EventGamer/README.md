@@ -124,7 +124,8 @@ other one gets its own `QueueLogic`, which learns its position before it is atta
 Position 0 means that only an opponent is missing. On each pass `CallQueue::update()`
 detaches the logic of calls that ended, which stops a running game after a remote hang-up,
 hangs up players and next callers on hold, and sends the positions. While Pong players
-hear the end of their match, nobody takes the seat of the first one to leave. The number of
+hear the end of their match, nobody takes the seat of the first one to leave. After each
+pass, when it is clear who plays, the queue calls `Seats::settled`. The number of
 calls is limited by `max_calls` in `build_pjsua2.sh`, see the top-level README.
 
 DTMF events print `SIP call <id>: key 9 pressed`. RTP telephone events
@@ -193,10 +194,15 @@ logged and do not stop subsequent reception. UDP send errors propagate to the
 caller; delivery, acknowledgment, and retransmission are not provided.
 GameLogic sends the Snake commands through GameProtocol and handles
 `/snake_reply/game_over`. It treats a game as running from the player's first
-forwarded direction until a game-over reply or the player leaving; `/snake/stop` is
-sent only for a running game, and game-over replies outside a running game are ignored.
-PongMatch does the same with `/pong/...` and `/pong_reply/game_over`. Both log failed
-sends and continue, so a network error cannot end EventGamer.
+forwarded direction until a game-over reply or the player leaving; game-over replies
+outside a running game are ignored. PongMatch does the same with `/pong/...` and
+`/pong_reply/game_over`. Both log failed sends and continue, so a network error cannot end
+EventGamer.
+
+MadMapper shows a game before its first direction. `GameScreen`, used by both games, sends
+`/<game>/ready` when all seats are taken. From then until game over, a player who leaves
+makes a `/<game>/stop` due. `settle()` sends it once the queue has offered the free seat to
+the next caller, unless the ready of a new game has replaced it.
 
 ## Call log format
 
@@ -275,7 +281,7 @@ local date of the event:
 A version ending in `-dirty` was built with uncommitted changes. Connection states are
 logged only when they change. A lost SIP connection is noticed at the next registration
 refresh, so up to five minutes late. MadMapper is only checked when a player leaves a
-running game.
+running game: there is no reply to a stop before the first direction.
 
 A crash cannot log itself, so EventGamer writes the time to `running.txt` once a minute
 and deletes the file on a normal stop. If it still exists at the next start, the previous

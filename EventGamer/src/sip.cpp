@@ -332,10 +332,12 @@ CallQueue::Seats make_seats(const GameConfig &game, GameProtocol &protocol,
     if (game.id == GameId::pong) {
         const auto match = std::make_shared<PongMatch>(protocol, timeout_manager, mapper_watch,
                                                        game.no_input_timeout_seconds);
-        return {PongMatch::seats(match), [match]() { return match->open(); }};
+        return {PongMatch::seats(match), [match]() { return match->open(); },
+                [match]() { match->settle(); }};
     }
-    return {{std::make_shared<GameLogic>(protocol, timeout_manager, mapper_watch,
-                                         game.no_input_timeout_seconds)}};
+    const auto snake = std::make_shared<GameLogic>(protocol, timeout_manager, mapper_watch,
+                                                   game.no_input_timeout_seconds);
+    return {{snake}, []() { return true; }, [snake]() { snake->settle(); }};
 }
 
 pj::AccountConfig make_account_config(const std::string &server, const GameConfig &game) {

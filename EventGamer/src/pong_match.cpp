@@ -38,6 +38,7 @@ const char *name_of(PongMatch::Side side) {
 PongMatch::PongMatch(GameProtocol &protocol, TimeoutManager &timeout_manager,
                      MapperWatch &mapper_watch, unsigned int no_input_timeout_seconds)
     : protocol_(protocol), timeout_manager_(timeout_manager), mapper_watch_(mapper_watch),
+      screen_(GameId::pong, protocol, mapper_watch),
       no_input_timeout_seconds_(no_input_timeout_seconds),
       seats_{Seat(timeout_manager, *this, Side::left), Seat(timeout_manager, *this, Side::right)} {
     protocol_.setHandler(game_over_address(GameId::pong), [this](const OSCMessage &message) {
@@ -64,12 +65,13 @@ void PongMatch::playerJoined(Seat &seat) {
         return;
     std::cout << "pong match complete" << std::endl;
     state_ = State::intro;
+    screen_.ready();
     for (auto &player : seats_) {
         player.heard_start = false;
         player.record().becamePlayer();
         restartTimeout(player);
-        // No restart: as in GameLogic, the first direction starts the match, which
-        // also gives MadMapper time to finish the previous one's blinking and crown.
+        // The announcement also gives MadMapper time to finish the previous match's
+        // blinking and crown, during which it ignores directions.
         if (player.lost_opponent)
             player.playAudio(AudioKey::opponent_left);
         else
@@ -89,18 +91,13 @@ void PongMatch::playerLeaving(Seat &seat) {
             state_ = State::incomplete;
         return;
     }
-    // Forget the match before sending, as in GameLogic.
-    const bool running = state_ == State::running;
+    screen_.abandoned(state_ == State::running);
     state_ = State::incomplete;
     // The queue gives the other player a new opponent or lets them wait.
     other.lost_opponent = true;
     other.record().opponentLeft();
     other.stopBackground();
     timeout_manager_.cancelTimeout(other);
-    if (running) {
-        send_to_game(protocol_, {"/pong/stop", {1.0f}});
-        mapper_watch_.stopSent();
-    }
 }
 
 void PongMatch::keyPressed(Seat &seat, char key) {

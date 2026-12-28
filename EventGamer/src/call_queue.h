@@ -59,6 +59,9 @@ class CallQueue {
         // False while players hear the end of their game: the others keep waiting,
         // so nobody is seated next to a player who is about to be hung up.
         std::function<bool()> open = [] { return true; };
+        // Called whenever the seats have been given out, so a game can tell a player
+        // who was replaced at once from one who leaves an empty seat.
+        std::function<void()> settled = [] {};
     };
     // returning is true for a player whose opponent left with nobody else waiting.
     using QueueLogicFactory = std::function<std::shared_ptr<Logic>(bool returning)>;

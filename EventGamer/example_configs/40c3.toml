@@ -13,6 +13,8 @@ username = "76253"
 password_file = "40c3-snake_password.txt"
 # Hang up on a player who presses no key for this long. 20 is the default; 0 turns
 # it off, e.g. for testing with stand-in players who cannot keep pressing keys.
+# Keep Snake's Idle Screen/Ready Time in MadMapper longer than game_starts below and
+# this together (60 for 23 and 20 here), or the idle screen comes back too early.
 no_input_timeout_seconds = 20
 
 # The sounds of Snake. Every sound of the [audio] section below can also be set
@@ -33,8 +35,9 @@ unavailable = "audio/snake/40c3_unavailable.wav"
 [pong]
 username = "17664"
 password_file = "40c3-pong_password.txt"
-# Every player has their own countdown. Keep Pong's End/Idle Time in MadMapper
-# longer than this, or it ends the match for both players first.
+# Every player has their own countdown. Keep two times of Pong in MadMapper longer:
+# End/Idle Time, or it ends the match for both players first (30 for 20 here), and
+# Idle Screen/Ready Time, which also has to cover the announcements before (45).
 no_input_timeout_seconds = 20
 
 [pong.audio]
@@ -42,8 +45,8 @@ queue_welcome = "audio/pong/glados_queue_welcome.wav"
 # Instead of a position, when only an opponent is missing.
 waiting_for_opponent = "audio/pong/glados_waiting_for_opponent.wav"
 # When the match begins: which side the player has, and the keys. Keys count once
-# both players have heard theirs. After an abandoned match, Pong ignores keys for up
-# to 7 seconds, so these should take about as long.
+# both players have heard theirs. Pong shows the end of the previous match for up to
+# 7 seconds and ignores keys meanwhile, so these should take at least as long.
 game_starts_left = "audio/pong/glados_game_starts_left.wav"
 game_starts_right = "audio/pong/glados_game_starts_right.wav"
 game_music = "audio/Happy H Christmas - Maniacs of Noise.wav"

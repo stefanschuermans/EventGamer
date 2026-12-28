@@ -30,6 +30,7 @@ namespace eventgamer {
 GameLogic::GameLogic(GameProtocol &protocol, TimeoutManager &timeout_manager,
                      MapperWatch &mapper_watch, unsigned int no_input_timeout_seconds)
     : Logic(timeout_manager), protocol_(protocol), mapper_watch_(mapper_watch),
+      screen_(GameId::snake, protocol, mapper_watch),
       no_input_timeout_seconds_(no_input_timeout_seconds), state_(State::no_player) {
     protocol_.setHandler(game_over_address(GameId::snake), [this](const OSCMessage &message) {
         log_received(message);
@@ -94,20 +95,18 @@ void GameLogic::clientAttached() {
     std::cout << "game client joining" << std::endl;
     record().becamePlayer();
     restartTimeout();
-    // No restart: the game starts with the player's first direction, which also
-    // gives MadMapper time to finish a previous game's death and score screens.
+    screen_.ready();
+    // The announcement also gives MadMapper time to finish a previous game's death and
+    // score screens, during which it ignores directions.
     playAudio(AudioKey::game_starts);
 }
 
 void GameLogic::clientDetaching() {
     std::cout << "game client leaving" << std::endl;
-    const bool running = state_ == State::running;
-    // Forget the client before sending, so a failing send cannot leave a
-    // reference to a call that is about to be destroyed.
+    if (state_ != State::over)
+        screen_.abandoned(state_ == State::running);
     state_ = State::no_player;
     timeout_manager_.cancelTimeout(*this);
-    if (running)
-        sendStop();
 }
 
 void GameLogic::audioFinished(AudioKey audio) {
@@ -164,10 +163,5 @@ void GameLogic::sendDown() { sendMessage({"/snake/down", {1.0f}}); }
 void GameLogic::sendLeft() { sendMessage({"/snake/left", {1.0f}}); }
 
 void GameLogic::sendRight() { sendMessage({"/snake/right", {1.0f}}); }
-
-void GameLogic::sendStop() {
-    sendMessage({"/snake/stop", {1.0f}});
-    mapper_watch_.stopSent();
-}
 
 } // namespace eventgamer

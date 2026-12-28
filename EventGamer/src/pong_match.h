@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include "game_screen.h"
 #include "logic.h"
 
 #include <array>
@@ -55,9 +56,11 @@ class PongMatch final {
     Logic &seat(Side side) { return seatOn(side); }
     // False from game over until both players have left.
     bool open() const { return state_ != State::over; }
+    // See GameScreen.
+    void settle() { screen_.settle(); }
 
   private:
-    // As in GameLogic, a match only exists on the MadMapper side while running.
+    // MadMapper shows the match from intro on, see GameScreen.
     enum class State {
         incomplete, // fewer than two players
         intro,      // start announcements playing, directions are ignored
@@ -110,6 +113,7 @@ class PongMatch final {
     GameProtocol &protocol_;
     TimeoutManager &timeout_manager_;
     MapperWatch &mapper_watch_;
+    GameScreen screen_;
     const unsigned int no_input_timeout_seconds_;
     State state_ = State::incomplete;
     std::array<Seat, 2> seats_;
