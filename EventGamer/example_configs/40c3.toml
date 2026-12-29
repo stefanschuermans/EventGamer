@@ -23,7 +23,7 @@ no_input_timeout_seconds = 20
 # Optional: played once when a caller has to wait, before their position.
 queue_welcome = "audio/welcome_to_queue.wav"
 # Played when the caller's turn comes; directions count once it has finished.
-game_starts = "audio/snake/welcome_english_unexcited_german.wav"
+game_starts = "audio/snake/welcome_english_unexcited_german_short.wav"
 # Optional background music, repeated from the end of game_starts until game_over.
 game_music = "audio/Happy H Christmas - Maniacs of Noise.wav"
 # Played after MadMapper reports game over; then EventGamer hangs up.
